@@ -1,5 +1,5 @@
 from collections.abc import Iterator
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from enum import Enum
 from json import dumps
 from time import time
@@ -20,6 +20,7 @@ from app.services.db import Session, get_db, new_session
 from app.services.emoji import normalize_emoji
 from app.services.history import PROFILE_FIELDS, record_changes, user_state
 from app.services.limiter import get_limiter
+from app.services.registration import Source, approximate_registrations
 
 router = APIRouter(prefix="/users")
 
@@ -34,6 +35,22 @@ class UserResponse(NewUserBody):
     exists: bool
     position: int = 0
     rank: int | None = None
+    # set when итд keeps only the month of created_at: the day of the first
+    # trace in that month, the user registered on it or earlier
+    registered_approx: date | None = None
+    registered_approx_by: Source | None = None
+
+
+def user_responses(db: Session, users: list[User]) -> list[UserResponse]:
+    registrations = approximate_registrations(db, users)
+    result = []
+    for user in users:
+        response = UserResponse.model_validate(user, from_attributes=True)
+        if (registration := registrations.get(user.user_id)) is not None:
+            response.registered_approx = registration.day
+            response.registered_approx_by = registration.source
+        result.append(response)
+    return result
 
 
 class UserRankResponse(BaseModel):
@@ -53,7 +70,6 @@ class UserOrder(Enum):
     followers = "followers_count"
     following = "following_count"
     posts_count = "posts_count"
-    created_at = "created_at"
     found_at = "found_at"
     updated_at = "updated_at"
 
@@ -70,34 +86,27 @@ def apply_filters(query, clan, verified, has_itdp, exists):
     return query
 
 
-def order_column(order: UserOrder, descending: bool):
-    col = getattr(User, order.value)
-    ordered = col.desc() if descending else col.asc()
-    if order == UserOrder.created_at:
-        # created_at can be empty, those users go last in both directions;
-        # the other columns are never empty and keep their plain index order
-        ordered = ordered.nulls_last()
-    return ordered
+def order_column(order: UserOrder):
+    """The list always goes from the biggest value, the columns are never empty"""
+    return getattr(User, order.value).desc()
 
 
 def build_users_query(
     db: Session,
     order: UserOrder,
-    descending: bool,
     clan: str | None,
     verified: bool | None,
     has_itdp: bool | None,
     exists: bool | None
 ):
     query = apply_filters(db.query(User), clan, verified, has_itdp, exists)
-    return query.order_by(order_column(order, descending), User.id)
+    return query.order_by(order_column(order), User.id)
 
 
 def rank_users(
     db: Session,
     users: list[User],
     order: UserOrder,
-    descending: bool,
     offset: int,
     clan: str | None = None,
     verified: bool | None = None,
@@ -108,13 +117,7 @@ def rank_users(
     first = users[0]
     value = getattr(first, order.value)
     # rows ahead of the batch, ties broken by id to match the ordering
-    if value is None:
-        ahead = or_(col.is_not(None), and_(col.is_(None), User.id < first.id))
-    else:
-        ahead = or_(
-            col > value if descending else col < value,
-            and_(col == value, User.id < first.id)
-        )
+    ahead = or_(col > value, and_(col == value, User.id < first.id))
     base = (
         apply_filters(
             db.query(func.count(User.id)).where(User.exists.is_(True)),
@@ -127,15 +130,13 @@ def rank_users(
         .scalar()
     )
 
-    result = []
+    result = user_responses(db, users)
     rank = base + 1
-    for i, user in enumerate(users):
-        response = UserResponse.model_validate(user, from_attributes=True)
+    for i, (user, response) in enumerate(zip(users, result)):
         response.position = offset + i + 1
         if user.exists:
             response.rank = rank
             rank += 1
-        result.append(response)
     return result
 
 
@@ -145,7 +146,6 @@ def api_get_ebdi_users(
     request: Request,
     offset: int = 0,
     order: UserOrder = UserOrder.followers,
-    descending: bool = True,
     clan: str | None = None,
     verified: bool | None = None,
     has_itdp: bool | None = None,
@@ -153,13 +153,13 @@ def api_get_ebdi_users(
     db: Session = Depends(get_db)
 ):
     start = time()
-    query = build_users_query(db, order, descending, clan, verified, has_itdp, exists)
+    query = build_users_query(db, order, clan, verified, has_itdp, exists)
     users = query.offset(offset).limit(100).all()
     if not users:
         return []
 
     res = rank_users(
-        db, users, order, descending, offset, clan, verified, has_itdp, exists
+        db, users, order, offset, clan, verified, has_itdp, exists
     )
     print(time() - start)
     return res
@@ -251,7 +251,7 @@ def api_post_ebdi_users_refresh(
         db_user.updated_at = now
         record_changes(db, db_user, before, now)
         db.commit()
-    return UserResponse.model_validate(db_user, from_attributes=True)
+    return user_responses(db, [db_user])[0]
 
 
 class HistoryPoint(BaseModel):
@@ -411,7 +411,6 @@ def api_get_ebdi_user_profile_history(
 def api_get_ebdi_user_search(
     query: str,
     order: UserOrder = UserOrder.followers,
-    descending: bool = True,
     db: Session = Depends(get_db)
 ):
     pattern = f"%{query.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')}%"
@@ -424,18 +423,17 @@ def api_get_ebdi_user_search(
                 User.display_name.ilike(pattern, escape="\\")
             )
         )
-        .order_by(order_column(order, descending), User.id)
+        .order_by(order_column(order), User.id)
         .limit(20)
         .all()
     )
 
-    result = []
-    for user in users:
+    result = user_responses(db, users)
+    for user, response in zip(users, result):
         value = getattr(user, order.value)
-        ahead = col > value if descending else col < value
+        ahead = col > value
         # search results are scattered across the list, each needs its own count
         condition = or_(ahead, and_(col == value, User.id < user.id))
-        response = UserResponse.model_validate(user, from_attributes=True)
         response.position = db.query(func.count(User.id)).where(condition).scalar() + 1
         if user.exists:
             response.rank = (
@@ -445,7 +443,6 @@ def api_get_ebdi_user_search(
                 .scalar()
                 + 1
             )
-        result.append(response)
     return {"results": result}
 
 

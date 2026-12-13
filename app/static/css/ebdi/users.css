@@ -521,18 +521,6 @@ html {
     transform: rotate(-90deg);
 }
 
-#sort-direction {
-    width: 36px;
-    height: 36px;
-    padding: 0;
-    justify-content: center;
-}
-
-/* the icon is drawn descending, flipped it reads ascending */
-#sort-direction.ascending img {
-    transform: scaleY(-1);
-}
-
 /* the sort made the row wider than a laptop screen */
 #controls {
     width: auto;
@@ -994,6 +982,13 @@ html {
 .dialog-date-label {
     font-size: 15px;
     color: #ccc;
+}
+
+/* the registration day is not exact, the title tells why, as the share does */
+.date-approximate {
+    cursor: help;
+    text-decoration: underline dotted #6a645e;
+    text-underline-offset: 3px;
 }
 
 .dialog-label-value {

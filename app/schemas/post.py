@@ -21,6 +21,8 @@ class Post(Base):
             postgresql_using="gin",
             postgresql_ops={"content": "gin_trgm_ops"}
         ),
+        # the first trace of a user, for approximate registration days
+        Index("ix_posts_author_id_created_at", "author_id", "created_at"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
