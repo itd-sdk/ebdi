@@ -29,6 +29,22 @@
                     <label><input type="radio" name="has_itdp" value="false">Без ИТД+</label>
                 </div>
             </div>
+            <div id="sort-dropdown">
+                <span id="sort-label">Сортировка</span>
+                <div id="sort-picker">
+                    <button type="button" id="sort-button" aria-haspopup="listbox" aria-expanded="false">
+                        <span id="sort-value"></span>
+                        <img src="/static/icons/arrow.svg">
+                    </button>
+                    <div id="sort-options" role="listbox" hidden>
+                        <div role="option" data-value="followers_count">Подписчики</div>
+                        <div role="option" data-value="following_count">Подписки</div>
+                        <div role="option" data-value="posts_count">Посты</div>
+                        <div role="option" data-value="found_at">Дата добавления в ЕБДИ</div>
+                        <div role="option" data-value="updated_at">Дата обновления</div>
+                    </div>
+                </div>
+            </div>
             <label id="deleted-toggle">
                 <input type="checkbox" id="deleted-checkbox"><span>Показывать удалённых пользователей</span>
             </label>
@@ -62,18 +78,10 @@
         <div class="row" id="rows-header">
             <div class="row-left"></div>
             <div class="row-right">
-                <div class="user-followers row-sortable" data-order="followers_count">
-                    <b>Подписчики</b><img class="sort-arrow">
-                </div>
-                <div class="user-following row-sortable" data-order="following_count">
-                    <b>Подписки</b><img class="sort-arrow">
-                </div>
-                <div class="user-posts row-sortable" data-order="posts_count">
-                    <b>Посты</b><img class="sort-arrow">
-                </div>
-                <div class="user-created-at row-sortable" data-order="created_at">
-                    <b>Дата регистрации</b><img class="sort-arrow">
-                </div>
+                <div class="user-followers" data-order="followers_count"><b>Подписчики</b></div>
+                <div class="user-following" data-order="following_count"><b>Подписки</b></div>
+                <div class="user-posts" data-order="posts_count"><b>Посты</b></div>
+                <div class="user-date"><b id="date-header">Дата регистрации</b></div>
             </div>
         </div>
         <div id="sentinel-top" class="sentinel"></div>
@@ -90,7 +98,7 @@
                 <div class="user-followers">123</div>
                 <div class="user-following">67</div>
                 <div class="user-posts">100</div>
-                <div class="user-created-at">17 мая 2026</div>
+                <div class="user-date">17 мая 2026</div>
             </div>
         </div>
         <div id="list-empty" hidden>Ничего не найдено</div>

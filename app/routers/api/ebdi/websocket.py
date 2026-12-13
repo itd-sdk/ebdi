@@ -41,9 +41,10 @@ from app.routers.api.ebdi.protocol import (
     client_message
 )
 from app.routers.api.ebdi.storage import save_comments, set_user_exists, upsert
-from app.schemas import App, Post, User
+from app.schemas import App, Comment, Post, User
 from app.services.db import Session, get_db
 from app.services.history import record_changes, user_state
+from app.services.revoke import RECHECK_CREATED
 from app.services.settings import get_settings
 
 router = APIRouter(prefix="/websocket")
@@ -244,18 +245,25 @@ def update_task(db: Session, app: App) -> Task | None:
 
 
 def posts_new_task(db: Session, app: App) -> Task | None:
-    """First pass over a user whose posts were never fetched (or were reset)"""
+    """First pass over a user whose posts were never fetched (or were reset),
+    or a full pass over a profile a revoked app touched"""
     target = (
         db.query(User)
         .where(User.exists.is_(True))
-        .where(User.posts_count > 0)
-        .where(User.posts_updated_at.is_(None))
+        .where(
+            or_(
+                and_(User.posts_count > 0, User.posts_updated_at.is_(None)),
+                User.posts_recheck.is_(True),
+            )
+        )
         .where(User.id.not_in(get_targets()))
-        # users with the most posts first, one or two posts can wait
-        .order_by(User.posts_count.desc())
+        # rechecks go first, then users with the most posts
+        .order_by(User.posts_recheck.desc(), User.posts_count.desc())
         .first()
     )
-    return Task(app, TaskType.posts, [target]) if target is not None else None
+    if target is None:
+        return None
+    return Task(app, TaskType.posts, [target], full=target.posts_recheck)
 
 
 def posts_recheck_task(db: Session, app: App) -> Task | None:
@@ -344,6 +352,9 @@ def task_response(db: Session, task: Task) -> BaseModel:
                 since = since_local.astimezone(timezone.utc)
             # a full rescan also refetches comments only where the count changed
             known_comments = dict(known.all())
+            # comments a revoked app touched are refetched whatever the count
+            for post_id in pending_comment_posts(db, list(known_comments)):
+                known_comments[post_id] = -1
             return PostsTaskResponse(
                 target=PostsTarget(
                     id=user.user_id,
@@ -352,6 +363,24 @@ def task_response(db: Session, task: Task) -> BaseModel:
                     known_comments=known_comments
                 )
             )
+
+
+def pending_comment_posts(db: Session, post_ids: list[UUID]) -> set[UUID]:
+    """Posts among post_ids that wait for a recheck themselves or by a comment"""
+    pending = {
+        post_id
+        for (post_id,) in db.query(Post.post_id)
+        .where(Post.post_id.in_(post_ids))
+        .where(Post.recheck.is_not(None))
+    }
+    pending.update(
+        post_id
+        for (post_id,) in db.query(Comment.post_id)
+        .distinct()
+        .where(Comment.post_id.in_(post_ids))
+        .where(Comment.recheck.is_not(None))
+    )
+    return pending
 
 
 @dataclass
@@ -365,6 +394,7 @@ class Connection:
     last_message_at: datetime = field(default_factory=lambda: datetime.now())
     # what the client did since it connected: updated, created, posts, posts_done
     stats: Counter = field(default_factory=Counter)
+    revoked: bool = False  # its app is being revoked, nothing more is saved
 
     async def send(self, message: BaseModel) -> None:
         await self.websocket.send_text(message.model_dump_json())
@@ -386,6 +416,22 @@ class Connection:
 
 # connected clients by app name, read by the admin panel
 connections: dict[str, Connection] = {}
+# apps being revoked, they can not connect until their token is deleted
+revoking: set[str] = set()
+
+
+async def disconnect(name: str) -> None:
+    """Close the app's connection, called by the admin panel on revoke"""
+    conn = connections.get(name)
+    if conn is None:
+        return
+    conn.revoked = True
+    if conn.task is not None and conn.task in tasks:
+        tasks.remove(conn.task)
+    try:
+        await conn.websocket.close(CloseCode.invalid_token, "app token revoked")
+    except RuntimeError:
+        pass  # already closed
 
 
 async def handle_task(connection: Connection, request: TaskRequest):
@@ -427,7 +473,7 @@ async def handle_update(conn: Connection, request: UpdateRequest):
         set_user_exists(conn.db, user, False)
     now = datetime.now()
     user.updated_at = now
-    record_changes(conn.db, user, before, now)
+    record_changes(conn.db, user, before, now, conn.app.id)
 
     assert conn.task is not None
     conn.task.done += 1
@@ -455,7 +501,7 @@ async def handle_create(conn: Connection, request: CreateRequest):
             updated_at=now
         )
         db.add(db_user)
-        record_changes(db, db_user, None, now)
+        record_changes(db, db_user, None, now, conn.app.id)
         conn.app.added += 1
         conn.task.done += 1
         conn.stats["created"] += 1
@@ -489,7 +535,10 @@ async def handle_post(conn: Connection, request: PostRequest):
         **post.model_dump(exclude={"comments", "comments_complete"}),
         "exists": True,
         "deleted_at": None,
-        "updated_at": func.now()
+        "updated_at": func.now(),
+        "app_id": conn.app.id,
+        "found_app_id": conn.app.id,
+        "recheck": None
     }
     if row["reposts_count"] is None:
         del row["reposts_count"]
@@ -498,7 +547,7 @@ async def handle_post(conn: Connection, request: PostRequest):
         row["found_at"] = func.now()
     upsert(conn.db, Post, "post_id", [row])
     deleted = save_comments(
-        conn.db, post.post_id, post.comments, post.comments_complete
+        conn.db, post.post_id, post.comments, post.comments_complete, conn.app.id
     )
     if deleted:
         l.debug(
@@ -510,26 +559,51 @@ async def handle_post(conn: Connection, request: PostRequest):
     await conn.send(PostSavedResponse())
 
 
-def mark_deleted_posts(db: Session, task: Task | None, user: User) -> None:
-    assert task is not None
+def profile_posts(db: Session, user: User):
     # posts shown on the user's profile: own ones and the ones others left on it;
     # own posts on other walls do not show up there, so they are left alone
-    query = (
-        db.query(Post)
-        .where(Post.exists.is_(True))
-        .where(
-            or_(
-                Post.wall_recipient_id == user.user_id,
-                and_(Post.author_id == user.user_id, Post.wall_recipient_id.is_(None))
-            )
+    return db.query(Post).where(
+        or_(
+            Post.wall_recipient_id == user.user_id,
+            and_(Post.author_id == user.user_id, Post.wall_recipient_id.is_(None))
         )
+    )
+
+
+def resolve_rechecks(db: Session, task: Task, user: User) -> None:
+    """After a full pass: posts a revoked app touched and the pass did not see"""
+    missing = profile_posts(db, user).where(Post.post_id.not_in(task.seen_posts))
+    # made up by the revoked app, nothing real to keep (comments go with them)
+    removed = missing.where(Post.recheck == RECHECK_CREATED).delete(
+        synchronize_session=False
+    )
+    # the rest existed before, mark_deleted_posts marks them as usual
+    missing.where(Post.recheck.is_not(None)).update(
+        {Post.recheck: None}, synchronize_session=False
+    )
+    user.posts_recheck = False
+    if removed:
+        l.debug("(%s) %s made up posts removed", user.username, removed)
+
+
+def mark_deleted_posts(db: Session, task: Task | None, app: App, user: User) -> None:
+    assert task is not None
+    query = (
+        profile_posts(db, user)
+        .where(Post.exists.is_(True))
         .where(Post.post_id.not_in(task.seen_posts))
     )
     if task.since is not None:
         # margin covers a timezone mismatch between the app and the database
         query = query.where(Post.created_at > task.since + POSTS_DELETE_MARGIN)
     deleted = query.update(
-        {Post.exists: False, Post.deleted_at: func.now()}, synchronize_session=False
+        {
+            Post.exists: False,
+            Post.deleted_at: func.now(),
+            Post.app_id: app.id,
+            Post.updated_at: func.now()
+        },
+        synchronize_session=False
     )
     if deleted:
         l.debug("(%s) %s posts deleted", user.username, deleted)
@@ -541,11 +615,18 @@ async def handle_posts_done(conn: Connection, request: PostsDoneRequest):
         return
 
     l.debug("(%s) < posts done %s", conn.app.name, user.username)
-    user.posts_updated_at = datetime.now()
+    assert conn.task is not None
+    now = datetime.now()
+    user.posts_updated_at = now
     if not request.target_exists:
+        before = user_state(user)
         set_user_exists(conn.db, user, False)
+        record_changes(conn.db, user, before, now, conn.app.id)
+        user.posts_recheck = False  # nothing to check on a missing profile
     else:
-        mark_deleted_posts(conn.db, conn.task, user)
+        if conn.task.since is None:
+            resolve_rechecks(conn.db, conn.task, user)
+        mark_deleted_posts(conn.db, conn.task, conn.app, user)
     conn.stats["posts_done"] += 1
     conn.app.refreshed += 1
     conn.db.commit()
@@ -576,6 +657,9 @@ async def api_websocket_ebdi(
             f"client version {version} is not supported, update to {PROTOCOL_VERSION}"
         )
         return
+    if app.name in revoking:
+        await websocket.close(CloseCode.invalid_token, "app token revoked")
+        return
     if app.name in connections or app.name in [task.app.name for task in tasks]:
         l.info("decline reason=already exists")
         await websocket.close(CloseCode.task_exists, "task already exists")
@@ -596,6 +680,8 @@ async def api_websocket_ebdi(
                 await websocket.close(CloseCode.timeout, "timeout")
                 return
 
+            if conn.revoked:
+                return
             conn.last_message_at = datetime.now()
             try:
                 request = client_message.validate_json(data)
@@ -619,6 +705,11 @@ async def api_websocket_ebdi(
 
     except (WebSocketDisconnect, ConnectionClosedError):
         l.warning("(%s) disconnect", app.name)
+    except RuntimeError:
+        # a reply after the admin panel closed the socket
+        if not conn.revoked:
+            raise
+        l.warning("(%s) revoked", app.name)
     finally:
         if connections.get(app.name) is conn:
             del connections[app.name]

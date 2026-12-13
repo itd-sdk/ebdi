@@ -17,6 +17,7 @@ from app.logger import get_logger
 from app.routers.api.ebdi.hashtags import get_counts
 from app.schemas import User
 from app.services.db import Session, get_db
+from app.services.emoji import normalize_emoji
 from app.services.limiter import get_limiter
 
 router = APIRouter(prefix="/coverage")
@@ -37,10 +38,6 @@ class Share(BaseModel):
 class CoverageResponse(BaseModel):
     users: Share | None  # None when итд could not be asked
     posts: Share | None
-
-
-def normalize_emoji(value: str) -> str:
-    return value.replace("︎", "").replace("️", "")
 
 
 def users_share(db: Session) -> Share:

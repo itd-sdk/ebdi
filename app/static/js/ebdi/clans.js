@@ -14,6 +14,16 @@ function normalize_emoji(value) {
     return value.replace(/[\uFE0E\uFE0F]/g, "");
 }
 
+// clans are stored without variation selectors, VS16 goes right after every
+// emoji that is text by default, inside ZWJ sequences too, not at the end
+function display_emoji(value) {
+    return normalize_emoji(value)
+        .replace(/\p{Extended_Pictographic}(?!\p{Emoji_Modifier})/gu, (char) =>
+            /\p{Emoji_Presentation}/u.test(char) ? char : char + "\uFE0F",
+        )
+        .replace(/([0-9#*])\u20E3/g, "$1\uFE0F\u20E3");
+}
+
 function strip_skin_tone(value) {
     return value.replace(/[\u{1F3FB}-\u{1F3FF}]/gu, "");
 }
@@ -25,7 +35,7 @@ function render_clan(clan) {
     node.querySelector(".clan-name").href =
         "/ebdi/users?clan=" + encodeURIComponent(clan.clan);
     node.querySelector(".row-place").textContent = clan.rank + ".";
-    node.querySelector(".row-avatar").textContent = clan.clan + "\uFE0F";
+    node.querySelector(".row-avatar").textContent = display_emoji(clan.clan);
     node.querySelector(".clan-name").textContent =
         clan_names.get(strip_skin_tone(normalize_emoji(clan.clan))) || "-";
     node.querySelector(".clan-count").textContent = ebdi_settings.format_count(

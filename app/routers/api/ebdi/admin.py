@@ -6,8 +6,11 @@ Disabled unless EBDI_ADMIN_TOKEN is set, requests carry it as a bearer token.
 from datetime import datetime, timedelta
 from hmac import compare_digest
 from os import getenv
+from secrets import choice
+from string import ascii_letters, digits
 from typing import Annotated, Literal
 
+from anyio import from_thread
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func
@@ -18,12 +21,15 @@ from app.routers.api.ebdi.protocol import TaskType
 from app.schemas import App, Comment, Post, User
 from app.services.db import Session, get_db
 from app.services.limiter import get_limiter
+from app.services.revoke import revoke_app
 
 router = APIRouter(prefix="/admin")
 
 TaskKind = Literal["update", "posts_new", "posts_recheck", "create"]
 HISTORY_HOURS = 48
 UPDATE_CHUNK = 20  # users in one update task, like the automatic ones
+TOKEN_LENGTH = 50
+TOKEN_ALPHABET = ascii_letters + digits  # safe in the websocket url as is
 COUNTS_TTL = timedelta(seconds=30)
 
 
@@ -85,6 +91,10 @@ class Counts(BaseModel):
     posts_updated_today: int
     comments: int
     comments_found_today: int
+    # left by revoking an app, until honest clients see them again
+    posts_recheck: int = 0
+    comments_recheck: int = 0
+    profiles_recheck: int = 0
 
 
 class HistoryPoint(BaseModel):
@@ -165,6 +175,10 @@ def count_since(db: Session, column, since: datetime, *where) -> int:
     return db.query(func.count()).where(column >= since, *where).scalar() or 0
 
 
+def count_where(db: Session, condition) -> int:
+    return db.query(func.count()).where(condition).scalar() or 0
+
+
 def saved_again(model):
     # a new row is found and updated at once, "updated" counts only the rows
     # saved again later, so new and updated never overlap
@@ -189,7 +203,10 @@ def get_counts(db: Session) -> tuple[Counts, list[HistoryPoint]]:
         posts_found_today=count_since(db, Post.found_at, today),
         posts_updated_today=count_since(db, Post.updated_at, today, saved_again(Post)),
         comments=db.query(func.count(Comment.id)).scalar() or 0,
-        comments_found_today=count_since(db, Comment.found_at, today)
+        comments_found_today=count_since(db, Comment.found_at, today),
+        posts_recheck=count_where(db, Post.recheck.is_not(None)),
+        comments_recheck=count_where(db, Comment.recheck.is_not(None)),
+        profiles_recheck=count_where(db, User.posts_recheck.is_(True))
     )
 
     start = (now - timedelta(hours=HISTORY_HOURS - 1)).replace(
@@ -314,3 +331,87 @@ def api_put_ebdi_admin_weights(
 ):
     websocket.set_task_weights(body)
     return websocket.get_task_weights()
+
+
+class NewApp(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+
+
+class NewAppResponse(BaseModel):
+    name: str
+    token: str
+
+
+@router.post(
+    "/apps", response_model=NewAppResponse, dependencies=[Depends(require_admin)]
+)
+@get_limiter().exempt
+def api_post_ebdi_admin_app(
+    request: Request, body: NewApp, db: Session = Depends(get_db)
+):
+    """Create a client with a random token, the token is shown only here"""
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(422, "empty name")
+    # connections and revoking find apps by name
+    if db.query(App.id).where(App.name == name).first() is not None:
+        raise HTTPException(409, "client exists")
+    token = "".join(choice(TOKEN_ALPHABET) for _ in range(TOKEN_LENGTH))
+    db.add(App(name=name, token=token))
+    db.commit()
+    return NewAppResponse(name=name, token=token)
+
+
+class RevokeResponse(BaseModel):
+    dry_run: bool
+    since: LocalDatetime | None
+    snapshots: int  # history records removed
+    restored: int  # users returned to an earlier state
+    deleted: int  # users the app created, nobody else confirmed them
+    posts: int  # posts waiting for a recheck by honest clients
+    comments: int  # comments waiting for a recheck
+    removed: int  # made up posts and comments on missing profiles, removed
+    profiles: int  # profiles queued for a full pass
+
+
+@router.post(
+    "/apps/{name}/revoke",
+    response_model=RevokeResponse,
+    dependencies=[Depends(require_admin)]
+)
+@get_limiter().exempt
+def api_post_ebdi_admin_revoke(
+    request: Request,
+    name: str,
+    dry_run: bool = False,
+    since: datetime | None = None,
+    db: Session = Depends(get_db)
+):
+    """Delete the app's token and undo what it wrote since `since` (all of it
+    when None), dry_run only counts"""
+    app = db.query(App).where(App.name == name).first()
+    if app is None:
+        raise HTTPException(404, "unknown client")
+    if since is not None and since.tzinfo is not None:
+        since = since.astimezone().replace(tzinfo=None)  # columns are naive local
+    if dry_run:
+        result = revoke_app(db, app.id, since)
+        db.rollback()
+        return RevokeResponse(dry_run=True, since=since, **vars(result))
+
+    websocket.revoking.add(name)
+    try:
+        # the socket lives in the event loop, nothing it sends is saved after this
+        from_thread.run(websocket.disconnect, name)
+        websocket.manual_tasks[:] = [
+            task for task in websocket.manual_tasks if task.client != name
+        ]
+        result = revoke_app(db, app.id, since)
+        db.delete(app)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        websocket.revoking.discard(name)
+    return RevokeResponse(dry_run=False, since=since, **vars(result))

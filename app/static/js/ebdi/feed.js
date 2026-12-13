@@ -49,6 +49,20 @@ let request_token = 0;
 // the random sort keeps one shuffle across pages, a new one on every reload
 let random_seed = Math.random().toString(36).slice(2);
 
+function normalize_emoji(value) {
+    return value.replace(/[\uFE0E\uFE0F]/g, "");
+}
+
+// clans are stored without variation selectors, VS16 goes right after every
+// emoji that is text by default, inside ZWJ sequences too, not at the end
+function display_emoji(value) {
+    return normalize_emoji(value)
+        .replace(/\p{Extended_Pictographic}(?!\p{Emoji_Modifier})/gu, (char) =>
+            /\p{Emoji_Presentation}/u.test(char) ? char : char + "\uFE0F",
+        )
+        .replace(/([0-9#*])\u20E3/g, "$1\uFE0F\u20E3");
+}
+
 function get_el(id) {
     return document.getElementById(id);
 }
@@ -1095,7 +1109,7 @@ function render_context(label, preview, on_click) {
             create(
                 "span",
                 "comment-context-avatar",
-                preview.author.avatar + "\uFE0F",
+                display_emoji(preview.author.avatar),
             ),
             create("span", "comment-context-name", preview.author.display_name),
         );

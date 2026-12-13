@@ -3,7 +3,6 @@ const SEARCH_DELAY = 500;
 
 const DEFAULT_STATE = {
     order: "followers_count",
-    descending: true,
     verified: "",
     has_itdp: "",
     clan: "",
@@ -11,9 +10,14 @@ const DEFAULT_STATE = {
 };
 
 const URL_KEYS = Object.keys(DEFAULT_STATE);
-const BOOL_KEYS = ["descending", "show_deleted"];
+const BOOL_KEYS = ["show_deleted"];
 const RADIO_FILTERS = ["verified", "has_itdp"];
 const LIST_FILTERS = ["verified", "has_itdp", "clan"];
+// the date column shows the date of the sort, the registration date otherwise
+const DATE_HEADERS = {
+    found_at: "Добавлен в ЕБДИ",
+    updated_at: "Обновлён",
+};
 
 const state = {
     ...DEFAULT_STATE,
@@ -47,6 +51,16 @@ function normalize_emoji(value) {
     return value.replace(/[\uFE0E\uFE0F]/g, "");
 }
 
+// clans are stored without variation selectors, VS16 goes right after every
+// emoji that is text by default, inside ZWJ sequences too, not at the end
+function display_emoji(value) {
+    return normalize_emoji(value)
+        .replace(/\p{Extended_Pictographic}(?!\p{Emoji_Modifier})/gu, (char) =>
+            /\p{Emoji_Presentation}/u.test(char) ? char : char + "\uFE0F",
+        )
+        .replace(/([0-9#*])\u20E3/g, "$1\uFE0F\u20E3");
+}
+
 function read_url_state() {
     const params = new URLSearchParams(location.search);
     for (const key of URL_KEYS) {
@@ -56,13 +70,18 @@ function read_url_state() {
         const value = params.get(key);
         state[key] = BOOL_KEYS.includes(key) ? value == "true" : value;
     }
+    // links from older versions may carry sorts that no longer exist
+    if (!sort_options().some((option) => option.dataset.value == state.order)) {
+        state.order = DEFAULT_STATE.order;
+    }
     console.info("restored state from url", location.search);
 }
 
 function write_url_state() {
     const params = new URLSearchParams();
     for (const key of URL_KEYS) {
-        if (state[key] != "" && state[key] != DEFAULT_STATE[key]) {
+        // strict, false == "" would drop the ascending order
+        if (state[key] !== "" && state[key] !== DEFAULT_STATE[key]) {
             params.set(key, state[key]);
         }
     }
@@ -70,20 +89,27 @@ function write_url_state() {
     history.replaceState(null, "", query ? "?" + query : location.pathname);
 }
 
-function update_sort_headers() {
-    for (const cell of document.querySelectorAll(".row-sortable")) {
-        const active = cell.dataset.order == state.order;
-        cell.classList.toggle("sort-active", active);
-        const arrow = cell.querySelector(".sort-arrow");
-        arrow.src = active ? "/static/icons/arrow.svg" : "";
-        if (active) {
-            if (state.descending) {
-                arrow.classList.add("desc");
-            } else {
-                arrow.classList.remove("desc");
-            }
+function sort_options() {
+    return [...document.querySelectorAll("#sort-options [role=option]")];
+}
+
+function update_sort_controls() {
+    for (const option of sort_options()) {
+        const selected = option.dataset.value == state.order;
+        option.setAttribute("aria-selected", selected);
+        if (selected) {
+            get_el("sort-value").textContent = option.textContent;
         }
     }
+    const date_header = get_el("date-header");
+    date_header.textContent = DATE_HEADERS[state.order] ?? "Дата регистрации";
+    date_header.parentElement.dataset.order =
+        state.order in DATE_HEADERS ? state.order : "created_at";
+    for (const cell of get_el("rows-header").querySelectorAll(".row-right > div")) {
+        cell.classList.toggle("sort-active", cell.dataset.order == state.order);
+    }
+    // narrow screens keep the sorted column and hide the rest first
+    get_el("rows").dataset.order = state.order;
 }
 
 function apply_state_to_controls() {
@@ -96,18 +122,17 @@ function apply_state_to_controls() {
         }
     }
     get_el("clan-text").textContent =
-        `Клан: ${(state.clan || "Все") + "\uFE0F"}`;
+        `Клан: ${state.clan ? display_emoji(state.clan) : "Все"}`;
     if (state.clan) {
         get_el("clan-remove").hidden = false;
     }
     get_el("deleted-checkbox").checked = state.show_deleted;
-    update_sort_headers();
+    update_sort_controls();
 }
 
 function build_params(extra = {}) {
     const params = new URLSearchParams({
         order: state.order,
-        descending: state.descending,
         ...extra,
     });
     for (const key of LIST_FILTERS) {
@@ -239,7 +264,7 @@ function render_user(user) {
         node.classList.add("row-deleted");
     }
     render_place(node, user);
-    node.querySelector(".row-avatar").textContent = user.avatar + "\uFE0F";
+    node.querySelector(".row-avatar").textContent = display_emoji(user.avatar);
     const display_name = node.querySelector(".user-display-name");
     const name = document.createElement("span");
     name.textContent = user.display_name;
@@ -260,7 +285,26 @@ function render_user(user) {
     node.querySelector(".user-posts").textContent = format_number(
         user.posts_count,
     );
-    node.querySelector(".user-created-at").textContent = user.created_at
+    node.querySelector(".user-date").textContent = format_row_date(user);
+
+    apply_style(node, user?.bio);
+    return node;
+}
+
+function format_row_date(user) {
+    if (state.order in DATE_HEADERS) {
+        // many users share a day here, the time tells them apart
+        return new Date(user[state.order])
+            .toLocaleString("ru-RU", {
+                year: "numeric",
+                month: "short",
+                day: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+            })
+            .replace(" г.", "");
+    }
+    return user.created_at
         ? new Date(user.created_at)
               .toLocaleString("ru-RU", {
                   year: "numeric",
@@ -269,9 +313,6 @@ function render_user(user) {
               })
               .replace(" г.", "")
         : "-";
-
-    apply_style(node, user?.bio);
-    return node;
 }
 
 const BORDERS = new Set([
@@ -542,7 +583,6 @@ async function fetch_candidates(query) {
     const params = new URLSearchParams({
         query: query,
         order: state.order,
-        descending: state.descending,
     });
     try {
         const res = await fetch("/api/ebdi/users/search?" + params);
@@ -707,7 +747,7 @@ function render_dialog_header(user) {
         : "";
 
     const avatar = get_el("dialog-avatar");
-    avatar.textContent = user.avatar + "\uFE0F";
+    avatar.textContent = display_emoji(user.avatar);
     avatar.title = "Клан";
 
     const display_name = get_el("dialog-display-name");
@@ -1194,7 +1234,7 @@ function render_profile_initial(initial) {
         create(
             "div",
             "profile-initial-avatar",
-            (initial.avatar ?? "?") + "\uFE0F",
+            display_emoji(initial.avatar ?? "?"),
         ),
     );
     const names = create("div", "profile-initial-names");
@@ -1501,19 +1541,55 @@ function init_user_dialog() {
     });
 }
 
-function init_sort_headers() {
-    for (const cell of document.querySelectorAll(".row-sortable")) {
-        cell.addEventListener("click", () => {
-            if (cell.dataset.order == state.order) {
-                state.descending = !state.descending;
-            } else {
-                state.order = cell.dataset.order;
-                state.descending = true;
-            }
-            update_sort_headers();
-            reload();
-        });
+function toggle_sort_dropdown(open) {
+    get_el("sort-options").hidden = !open;
+    get_el("sort-button").setAttribute("aria-expanded", open);
+    if (open) {
+        sort_options()
+            .find((option) => option.dataset.value == state.order)
+            ?.focus();
     }
+}
+
+function init_sort_controls() {
+    const button = get_el("sort-button");
+    const list = get_el("sort-options");
+    button.addEventListener("click", () => toggle_sort_dropdown(list.hidden));
+    const pick = (option) => {
+        toggle_sort_dropdown(false);
+        button.focus();
+        if (option.dataset.value != state.order) {
+            state.order = option.dataset.value;
+            update_sort_controls();
+            reload();
+        }
+    };
+    for (const option of sort_options()) {
+        option.tabIndex = -1;
+        option.addEventListener("click", () => pick(option));
+    }
+    list.addEventListener("keydown", (event) => {
+        const options = sort_options();
+        const index = options.indexOf(document.activeElement);
+        if (event.key == "ArrowDown" || event.key == "ArrowUp") {
+            event.preventDefault();
+            const step = event.key == "ArrowDown" ? 1 : -1;
+            options[(index + step + options.length) % options.length].focus();
+        } else if (event.key == "Enter" || event.key == " ") {
+            event.preventDefault();
+            if (index >= 0) {
+                pick(options[index]);
+            }
+        } else if (event.key == "Escape" || event.key == "Tab") {
+            toggle_sort_dropdown(false);
+            button.focus();
+        }
+    });
+    document.addEventListener("click", (event) => {
+        if (!get_el("sort-picker").contains(event.target)) {
+            toggle_sort_dropdown(false);
+        }
+    });
 }
 
 function init_clan_picker() {
@@ -1526,7 +1602,7 @@ function init_clan_picker() {
         .addEventListener("emoji-click", (event) => {
             state.clan = normalize_emoji(event.detail.unicode);
             get_el("clan-text").textContent =
-                `Клан: ${state.clan || "Все"}\uFE0F`;
+                `Клан: ${state.clan ? display_emoji(state.clan) : "Все"}`;
             get_el("clan-remove").hidden = false;
             picker_box.hidden = true;
             reload();
@@ -1541,7 +1617,7 @@ function init_clan_picker() {
 }
 
 function init_controls() {
-    init_sort_headers();
+    init_sort_controls();
     init_clan_picker();
     for (const name of RADIO_FILTERS) {
         for (const input of document.querySelectorAll(

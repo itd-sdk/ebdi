@@ -53,6 +53,12 @@ class Post(Base):
     wall_recipient_id: Mapped[UUID | None] = mapped_column(index=True)
     exists: Mapped[bool] = mapped_column(default=True, server_default=true())
     deleted_at: Mapped[datetime | None]  # when exists became false
+    # apps.id of the client that last created or changed it, None for the site
+    app_id: Mapped[int | None] = mapped_column(index=True)
+    found_app_id: Mapped[int | None]  # the client that sent it first, never changes
+    # set by revoking that app until an honest client sees it again:
+    # "created" is removed when missing, "changed" is marked deleted
+    recheck: Mapped[str | None]
 
     # top-level comments only, replies are available via Comment.replies
     comments: Mapped[list["Comment"]] = relationship(
