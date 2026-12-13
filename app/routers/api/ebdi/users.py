@@ -17,6 +17,7 @@ from app.routers.api.ebdi.protocol import NewUserBody
 from app.routers.api.ebdi.storage import set_user_exists
 from app.schemas import User, UserProfileSnapshot, UserSnapshot
 from app.services.db import Session, get_db, new_session
+from app.services.emoji import normalize_emoji
 from app.services.history import PROFILE_FIELDS, record_changes, user_state
 from app.services.limiter import get_limiter
 
@@ -59,7 +60,7 @@ class UserOrder(Enum):
 
 def apply_filters(query, clan, verified, has_itdp, exists):
     if clan:
-        query = query.where(User.avatar == clan)
+        query = query.where(User.avatar == normalize_emoji(clan))
     if verified is not None:
         query = query.where(User.verified == verified)
     if has_itdp is not None:

@@ -6,6 +6,8 @@ Disabled unless EBDI_ADMIN_TOKEN is set, requests carry it as a bearer token.
 from datetime import datetime, timedelta
 from hmac import compare_digest
 from os import getenv
+from secrets import choice
+from string import ascii_letters, digits
 from typing import Annotated, Literal
 
 from anyio import from_thread
@@ -26,6 +28,8 @@ router = APIRouter(prefix="/admin")
 TaskKind = Literal["update", "posts_new", "posts_recheck", "create"]
 HISTORY_HOURS = 48
 UPDATE_CHUNK = 20  # users in one update task, like the automatic ones
+TOKEN_LENGTH = 50
+TOKEN_ALPHABET = ascii_letters + digits  # safe in the websocket url as is
 COUNTS_TTL = timedelta(seconds=30)
 
 
@@ -327,6 +331,35 @@ def api_put_ebdi_admin_weights(
 ):
     websocket.set_task_weights(body)
     return websocket.get_task_weights()
+
+
+class NewApp(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+
+
+class NewAppResponse(BaseModel):
+    name: str
+    token: str
+
+
+@router.post(
+    "/apps", response_model=NewAppResponse, dependencies=[Depends(require_admin)]
+)
+@get_limiter().exempt
+def api_post_ebdi_admin_app(
+    request: Request, body: NewApp, db: Session = Depends(get_db)
+):
+    """Create a client with a random token, the token is shown only here"""
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(422, "empty name")
+    # connections and revoking find apps by name
+    if db.query(App.id).where(App.name == name).first() is not None:
+        raise HTTPException(409, "client exists")
+    token = "".join(choice(TOKEN_ALPHABET) for _ in range(TOKEN_LENGTH))
+    db.add(App(name=name, token=token))
+    db.commit()
+    return NewAppResponse(name=name, token=token)
 
 
 class RevokeResponse(BaseModel):

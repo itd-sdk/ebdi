@@ -34,6 +34,20 @@ function mix_color(a, b, t) {
 }
 
 // display names come from a scraped social network, never trust them in innerHTML
+function normalize_emoji(value) {
+    return value.replace(/[\uFE0E\uFE0F]/g, "");
+}
+
+// clans are stored without variation selectors, VS16 goes right after every
+// emoji that is text by default, inside ZWJ sequences too, not at the end
+function display_emoji(value) {
+    return normalize_emoji(value)
+        .replace(/\p{Extended_Pictographic}(?!\p{Emoji_Modifier})/gu, (char) =>
+            /\p{Emoji_Presentation}/u.test(char) ? char : char + "\uFE0F",
+        )
+        .replace(/([0-9#*])\u20E3/g, "$1\uFE0F\u20E3");
+}
+
 function escape_html(value) {
     return String(value ?? "").replace(
         /[&<>"']/g,
@@ -258,7 +272,7 @@ function point_size(followers) {
             ? '<img src="/static/icons/verified.svg">'
             : "";
         tooltip.innerHTML =
-            `<div class="tt-name">${escape_html(node.avatar)} ${escape_html(node.display_name)}${check}</div>` +
+            `<div class="tt-name">${escape_html(display_emoji(node.avatar))} ${escape_html(node.display_name)}${check}</div>` +
             `<div class="tt-username">@${escape_html(node.username)}</div>` +
             `<div class="tt-stats">` +
             `<span>${(node.followers || 0).toLocaleString("ru-RU")} подписчиков</span>` +
@@ -432,7 +446,7 @@ function point_size(followers) {
                     ? '<img src="/static/icons/verified.svg">'
                     : "";
                 return `<div class="search-result" data-id="${user.id}">
-                    <span class="search-result-avatar">${escape_html(user.avatar || "?")}</span>
+                    <span class="search-result-avatar">${escape_html(display_emoji(user.avatar || "?"))}</span>
                     <div>
                         <div class="search-result-name">${escape_html(user.display_name)}${check}</div>
                         <div class="search-result-username">@${escape_html(user.username)}</div>
