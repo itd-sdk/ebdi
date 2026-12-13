@@ -282,7 +282,11 @@ function render_user(user) {
         new Intl.NumberFormat().format(user.following_count);
     node.querySelector(".user-posts").textContent =
         new Intl.NumberFormat().format(user.posts_count);
-    node.querySelector(".user-date").textContent = format_row_date(user);
+    const date = node.querySelector(".user-date");
+    const { text, hint } = format_row_date(user);
+    date.textContent = text;
+    date.title = hint;
+    date.classList.toggle("date-approximate", hint != "");
 
     apply_style(node, user?.bio);
     return node;
@@ -291,7 +295,7 @@ function render_user(user) {
 function format_row_date(user) {
     if (state.order in DATE_HEADERS) {
         // many users share a day here, the time tells them apart
-        return new Date(user[state.order])
+        const text = new Date(user[state.order])
             .toLocaleString("ru-RU", {
                 year: "numeric",
                 month: "short",
@@ -300,10 +304,11 @@ function format_row_date(user) {
                 minute: "2-digit",
             })
             .replace(" г.", "");
+        return { text, hint: "" };
     }
     return user.created_at
-        ? format_registration(user.created_at, false)
-        : "-";
+        ? registration_info(user, false)
+        : { text: "-", hint: "" };
 }
 
 const BORDERS = new Set([
@@ -735,17 +740,51 @@ function registration_month(value) {
         .replace(" г.", "");
 }
 
-function format_registration(value, with_time = true) {
-    const month = registration_month(value);
-    if (month) {
-        return month;
+// the first trace of the user the server took the day from
+const REGISTRATION_TRACES = {
+    post: "первому посту",
+    comment: "первому комментарию",
+    history: "первой записи в истории профиля",
+    found: "дате добавления в ЕБДИ",
+};
+
+// the registration date to show, approximate ones carry a hint why
+function registration_info(user, with_time = true) {
+    const month = registration_month(user.created_at);
+    if (!month) {
+        const text = with_time
+            ? format_date(user.created_at)
+            : new Date(user.created_at)
+                  .toLocaleString("ru-RU", {
+                      year: "numeric",
+                      month: "long",
+                      day: "numeric",
+                  })
+                  .replace(" г.", "");
+        return { text, hint: "" };
     }
-    if (with_time) {
-        return format_date(value);
+    if (!user.registered_approx) {
+        return {
+            text: month,
+            hint: "ИТД показывает только месяц регистрации, день неизвестен",
+        };
     }
-    return new Date(value)
-        .toLocaleString("ru-RU", { year: "numeric", month: "long", day: "numeric" })
+    // a plain date, read in UTC so no time zone moves the day
+    const day = new Date(user.registered_approx + "T00:00:00Z")
+        .toLocaleString("ru-RU", {
+            year: "numeric",
+            month: "long",
+            day: "numeric",
+            timeZone: "UTC",
+        })
         .replace(" г.", "");
+    return {
+        text: "~" + day,
+        hint:
+            `Примерная дата: ИТД показывает только месяц регистрации (${month}), ` +
+            `день взят по ${REGISTRATION_TRACES[user.registered_approx_by]}. ` +
+            "Зарегистрироваться могли в этот день или раньше",
+    };
 }
 
 function create(tag, class_name, text) {
@@ -881,6 +920,7 @@ function render_dialog_dates(user) {
             continue;
         }
         let value;
+        let hint = "";
         if (entry.field == "last_seen") {
             if (
                 ["recently", "minutes", "hours", "just_now"].includes(
@@ -898,7 +938,7 @@ function render_dialog_dates(user) {
                 value = "Скрыто";
             }
         } else if (entry.field == "created_at") {
-            value = format_registration(user[entry.field]);
+            ({ text: value, hint } = registration_info(user));
         } else {
             value = format_date(user[entry.field]);
             if (!value) {
@@ -909,7 +949,14 @@ function render_dialog_dates(user) {
         }
         const item = create("div", "dialog-date");
         item.append(create("div", "dialog-date-label", entry.label));
-        item.append(create("div", "dialog-date-value", value));
+        const value_node = create("div", "dialog-date-value", value);
+        item.append(value_node);
+        if (hint) {
+            value_node.title = hint;
+            value_node.classList.add("date-approximate");
+            // titles do not show on phones, the hint is spelled out too
+            item.append(create("div", "dialog-date-hint", hint));
+        }
         container.append(item);
     }
 }
@@ -1082,10 +1129,14 @@ function render_dialog_history(history, user) {
     }
     const points = [...history.points];
     // an account starts empty: registration is the first point of every line
-    const registered = Date.parse(user.created_at);
+    // an approximate day is a plain date, its midnight in the local time
+    const registered_at = user.registered_approx
+        ? user.registered_approx + "T00:00:00"
+        : user.created_at;
+    const registered = Date.parse(registered_at);
     if (registered && points.length && registered < Date.parse(points[0].t)) {
         points.unshift({
-            t: user.created_at,
+            t: registered_at,
             followers: 0,
             following: 0,
             posts: 0,
@@ -1156,7 +1207,7 @@ function render_dialog_history(history, user) {
                         title: (items) => {
                             const point = points[items[0].dataIndex];
                             return point.registration
-                                ? `Регистрация, ${format_registration(point.t)}`
+                                ? `Регистрация, ${registration_info(user).text}`
                                 : format_date(items[0].parsed.x);
                         },
                         footer: (items) => {
