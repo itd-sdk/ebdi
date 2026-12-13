@@ -14,6 +14,11 @@ const URL_KEYS = Object.keys(DEFAULT_STATE);
 const BOOL_KEYS = ["descending", "show_deleted"];
 const RADIO_FILTERS = ["verified", "has_itdp"];
 const LIST_FILTERS = ["verified", "has_itdp", "clan"];
+// the date column shows the date of the sort, the registration date otherwise
+const DATE_HEADERS = {
+    found_at: "Добавлен в ЕБДИ",
+    updated_at: "Обновлён",
+};
 
 const state = {
     ...DEFAULT_STATE,
@@ -66,13 +71,19 @@ function read_url_state() {
         const value = params.get(key);
         state[key] = BOOL_KEYS.includes(key) ? value == "true" : value;
     }
+    // links from older versions may carry sorts that no longer exist
+    if (!sort_options().some((option) => option.dataset.value == state.order)) {
+        state.order = DEFAULT_STATE.order;
+        state.descending = DEFAULT_STATE.descending;
+    }
     console.info("restored state from url", location.search);
 }
 
 function write_url_state() {
     const params = new URLSearchParams();
     for (const key of URL_KEYS) {
-        if (state[key] != "" && state[key] != DEFAULT_STATE[key]) {
+        // strict, false == "" would drop the ascending order
+        if (state[key] !== "" && state[key] !== DEFAULT_STATE[key]) {
             params.set(key, state[key]);
         }
     }
@@ -80,20 +91,32 @@ function write_url_state() {
     history.replaceState(null, "", query ? "?" + query : location.pathname);
 }
 
-function update_sort_headers() {
-    for (const cell of document.querySelectorAll(".row-sortable")) {
-        const active = cell.dataset.order == state.order;
-        cell.classList.toggle("sort-active", active);
-        const arrow = cell.querySelector(".sort-arrow");
-        arrow.src = active ? "/static/icons/arrow.svg" : "";
-        if (active) {
-            if (state.descending) {
-                arrow.classList.add("desc");
-            } else {
-                arrow.classList.remove("desc");
-            }
+function sort_options() {
+    return [...document.querySelectorAll("#sort-options [role=option]")];
+}
+
+function update_sort_controls() {
+    for (const option of sort_options()) {
+        const selected = option.dataset.value == state.order;
+        option.setAttribute("aria-selected", selected);
+        if (selected) {
+            get_el("sort-value").textContent = option.textContent;
         }
     }
+    const direction = get_el("sort-direction");
+    const label = state.descending ? "По убыванию" : "По возрастанию";
+    direction.title = label;
+    direction.setAttribute("aria-label", label);
+    direction.classList.toggle("ascending", !state.descending);
+    const date_header = get_el("date-header");
+    date_header.textContent = DATE_HEADERS[state.order] ?? "Дата регистрации";
+    date_header.parentElement.dataset.order =
+        state.order in DATE_HEADERS ? state.order : "created_at";
+    for (const cell of get_el("rows-header").querySelectorAll(".row-right > div")) {
+        cell.classList.toggle("sort-active", cell.dataset.order == state.order);
+    }
+    // narrow screens keep the sorted column and hide the rest first
+    get_el("rows").dataset.order = state.order;
 }
 
 function apply_state_to_controls() {
@@ -111,7 +134,7 @@ function apply_state_to_controls() {
         get_el("clan-remove").hidden = false;
     }
     get_el("deleted-checkbox").checked = state.show_deleted;
-    update_sort_headers();
+    update_sort_controls();
 }
 
 function build_params(extra = {}) {
@@ -267,7 +290,26 @@ function render_user(user) {
         new Intl.NumberFormat().format(user.following_count);
     node.querySelector(".user-posts").textContent =
         new Intl.NumberFormat().format(user.posts_count);
-    node.querySelector(".user-created-at").textContent = user.created_at
+    node.querySelector(".user-date").textContent = format_row_date(user);
+
+    apply_style(node, user?.bio);
+    return node;
+}
+
+function format_row_date(user) {
+    if (state.order in DATE_HEADERS) {
+        // many users share a day here, the time tells them apart
+        return new Date(user[state.order])
+            .toLocaleString("ru-RU", {
+                year: "numeric",
+                month: "short",
+                day: "numeric",
+                hour: "2-digit",
+                minute: "2-digit",
+            })
+            .replace(" г.", "");
+    }
+    return user.created_at
         ? new Date(user.created_at)
               .toLocaleString("ru-RU", {
                   year: "numeric",
@@ -276,9 +318,6 @@ function render_user(user) {
               })
               .replace(" г.", "")
         : "-";
-
-    apply_style(node, user?.bio);
-    return node;
 }
 
 const BORDERS = new Set([
@@ -1502,19 +1541,61 @@ function init_user_dialog() {
     });
 }
 
-function init_sort_headers() {
-    for (const cell of document.querySelectorAll(".row-sortable")) {
-        cell.addEventListener("click", () => {
-            if (cell.dataset.order == state.order) {
-                state.descending = !state.descending;
-            } else {
-                state.order = cell.dataset.order;
-                state.descending = true;
-            }
-            update_sort_headers();
-            reload();
-        });
+function toggle_sort_dropdown(open) {
+    get_el("sort-options").hidden = !open;
+    get_el("sort-button").setAttribute("aria-expanded", open);
+    if (open) {
+        sort_options()
+            .find((option) => option.dataset.value == state.order)
+            ?.focus();
     }
+}
+
+function init_sort_controls() {
+    const button = get_el("sort-button");
+    const list = get_el("sort-options");
+    button.addEventListener("click", () => toggle_sort_dropdown(list.hidden));
+    const pick = (option) => {
+        toggle_sort_dropdown(false);
+        button.focus();
+        if (option.dataset.value != state.order) {
+            state.order = option.dataset.value;
+            state.descending = true;
+            update_sort_controls();
+            reload();
+        }
+    };
+    for (const option of sort_options()) {
+        option.tabIndex = -1;
+        option.addEventListener("click", () => pick(option));
+    }
+    list.addEventListener("keydown", (event) => {
+        const options = sort_options();
+        const index = options.indexOf(document.activeElement);
+        if (event.key == "ArrowDown" || event.key == "ArrowUp") {
+            event.preventDefault();
+            const step = event.key == "ArrowDown" ? 1 : -1;
+            options[(index + step + options.length) % options.length].focus();
+        } else if (event.key == "Enter" || event.key == " ") {
+            event.preventDefault();
+            if (index >= 0) {
+                pick(options[index]);
+            }
+        } else if (event.key == "Escape" || event.key == "Tab") {
+            toggle_sort_dropdown(false);
+            button.focus();
+        }
+    });
+    document.addEventListener("click", (event) => {
+        if (!get_el("sort-picker").contains(event.target)) {
+            toggle_sort_dropdown(false);
+        }
+    });
+    get_el("sort-direction").addEventListener("click", () => {
+        state.descending = !state.descending;
+        update_sort_controls();
+        reload();
+    });
 }
 
 function init_clan_picker() {
@@ -1542,7 +1623,7 @@ function init_clan_picker() {
 }
 
 function init_controls() {
-    init_sort_headers();
+    init_sort_controls();
     init_clan_picker();
     for (const name of RADIO_FILTERS) {
         for (const input of document.querySelectorAll(
