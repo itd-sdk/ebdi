@@ -70,12 +70,12 @@ def apply_filters(query, clan, verified, has_itdp, exists):
     return query
 
 
-def order_column(order: UserOrder, descending: bool):
-    col = getattr(User, order.value)
-    ordered = col.desc() if descending else col.asc()
+def order_column(order: UserOrder):
+    """The list always goes from the biggest value"""
+    ordered = getattr(User, order.value).desc()
     if order == UserOrder.created_at:
-        # created_at can be empty, those users go last in both directions;
-        # the other columns are never empty and keep their plain index order
+        # created_at can be empty, those users go last; the other columns are
+        # never empty and keep their plain index order
         ordered = ordered.nulls_last()
     return ordered
 
@@ -83,21 +83,19 @@ def order_column(order: UserOrder, descending: bool):
 def build_users_query(
     db: Session,
     order: UserOrder,
-    descending: bool,
     clan: str | None,
     verified: bool | None,
     has_itdp: bool | None,
     exists: bool | None
 ):
     query = apply_filters(db.query(User), clan, verified, has_itdp, exists)
-    return query.order_by(order_column(order, descending), User.id)
+    return query.order_by(order_column(order), User.id)
 
 
 def rank_users(
     db: Session,
     users: list[User],
     order: UserOrder,
-    descending: bool,
     offset: int,
     clan: str | None = None,
     verified: bool | None = None,
@@ -112,7 +110,7 @@ def rank_users(
         ahead = or_(col.is_not(None), and_(col.is_(None), User.id < first.id))
     else:
         ahead = or_(
-            col > value if descending else col < value,
+            col > value,
             and_(col == value, User.id < first.id)
         )
     base = (
@@ -145,7 +143,6 @@ def api_get_ebdi_users(
     request: Request,
     offset: int = 0,
     order: UserOrder = UserOrder.followers,
-    descending: bool = True,
     clan: str | None = None,
     verified: bool | None = None,
     has_itdp: bool | None = None,
@@ -153,13 +150,13 @@ def api_get_ebdi_users(
     db: Session = Depends(get_db)
 ):
     start = time()
-    query = build_users_query(db, order, descending, clan, verified, has_itdp, exists)
+    query = build_users_query(db, order, clan, verified, has_itdp, exists)
     users = query.offset(offset).limit(100).all()
     if not users:
         return []
 
     res = rank_users(
-        db, users, order, descending, offset, clan, verified, has_itdp, exists
+        db, users, order, offset, clan, verified, has_itdp, exists
     )
     print(time() - start)
     return res
@@ -411,7 +408,6 @@ def api_get_ebdi_user_profile_history(
 def api_get_ebdi_user_search(
     query: str,
     order: UserOrder = UserOrder.followers,
-    descending: bool = True,
     db: Session = Depends(get_db)
 ):
     pattern = f"%{query.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')}%"
@@ -424,7 +420,7 @@ def api_get_ebdi_user_search(
                 User.display_name.ilike(pattern, escape="\\")
             )
         )
-        .order_by(order_column(order, descending), User.id)
+        .order_by(order_column(order), User.id)
         .limit(20)
         .all()
     )
@@ -432,7 +428,7 @@ def api_get_ebdi_user_search(
     result = []
     for user in users:
         value = getattr(user, order.value)
-        ahead = col > value if descending else col < value
+        ahead = col > value
         # search results are scattered across the list, each needs its own count
         condition = or_(ahead, and_(col == value, User.id < user.id))
         response = UserResponse.model_validate(user, from_attributes=True)
