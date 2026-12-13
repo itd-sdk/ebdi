@@ -67,9 +67,14 @@ function normalize_emoji(value) {
     return value.replace(/[\uFE0E\uFE0F]/g, "");
 }
 
-// FE0F forces emoji presentation, stripped in storage but needed for display
+// clans are stored without variation selectors, VS16 goes right after every
+// emoji that is text by default, inside ZWJ sequences too, not at the end
 function display_emoji(value) {
-    return value + "\uFE0F";
+    return normalize_emoji(value)
+        .replace(/\p{Extended_Pictographic}(?!\p{Emoji_Modifier})/gu, (char) =>
+            /\p{Emoji_Presentation}/u.test(char) ? char : char + "\uFE0F",
+        )
+        .replace(/([0-9#*])\u20E3/g, "$1\uFE0F\u20E3");
 }
 
 function strip_skin_tone(value) {

@@ -47,6 +47,16 @@ function normalize_emoji(value) {
     return value.replace(/[\uFE0E\uFE0F]/g, "");
 }
 
+// clans are stored without variation selectors, VS16 goes right after every
+// emoji that is text by default, inside ZWJ sequences too, not at the end
+function display_emoji(value) {
+    return normalize_emoji(value)
+        .replace(/\p{Extended_Pictographic}(?!\p{Emoji_Modifier})/gu, (char) =>
+            /\p{Emoji_Presentation}/u.test(char) ? char : char + "\uFE0F",
+        )
+        .replace(/([0-9#*])\u20E3/g, "$1\uFE0F\u20E3");
+}
+
 function read_url_state() {
     const params = new URLSearchParams(location.search);
     for (const key of URL_KEYS) {
@@ -96,7 +106,7 @@ function apply_state_to_controls() {
         }
     }
     get_el("clan-text").textContent =
-        `Клан: ${(state.clan || "Все") + "\uFE0F"}`;
+        `Клан: ${state.clan ? display_emoji(state.clan) : "Все"}`;
     if (state.clan) {
         get_el("clan-remove").hidden = false;
     }
@@ -239,7 +249,7 @@ function render_user(user) {
         node.classList.add("row-deleted");
     }
     render_place(node, user);
-    node.querySelector(".row-avatar").textContent = user.avatar + "\uFE0F";
+    node.querySelector(".row-avatar").textContent = display_emoji(user.avatar);
     const display_name = node.querySelector(".user-display-name");
     const name = document.createElement("span");
     name.textContent = user.display_name;
@@ -703,7 +713,7 @@ function render_dialog_header(user) {
         : "";
 
     const avatar = get_el("dialog-avatar");
-    avatar.textContent = user.avatar + "\uFE0F";
+    avatar.textContent = display_emoji(user.avatar);
     avatar.title = "Клан";
 
     const display_name = get_el("dialog-display-name");
@@ -1185,7 +1195,7 @@ function render_profile_initial(initial) {
         create(
             "div",
             "profile-initial-avatar",
-            (initial.avatar ?? "?") + "\uFE0F",
+            display_emoji(initial.avatar ?? "?"),
         ),
     );
     const names = create("div", "profile-initial-names");
@@ -1517,7 +1527,7 @@ function init_clan_picker() {
         .addEventListener("emoji-click", (event) => {
             state.clan = normalize_emoji(event.detail.unicode);
             get_el("clan-text").textContent =
-                `Клан: ${state.clan || "Все"}\uFE0F`;
+                `Клан: ${state.clan ? display_emoji(state.clan) : "Все"}`;
             get_el("clan-remove").hidden = false;
             picker_box.hidden = true;
             reload();
