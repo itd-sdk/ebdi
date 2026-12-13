@@ -984,6 +984,13 @@ html {
     color: #ccc;
 }
 
+/* the registration day is not exact, the title tells why, as the share does */
+.date-approximate {
+    cursor: help;
+    text-decoration: underline dotted #6a645e;
+    text-underline-offset: 3px;
+}
+
 .dialog-label-value {
     font-size: 14px;
 }
