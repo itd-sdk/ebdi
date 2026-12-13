@@ -385,6 +385,9 @@ def api_post_ebdi_post_refresh(
         post.attachments = [attachment.url for attachment in itd_post.attachments]
         post.exists = True
         post.deleted_at = None
+        # fetched by the site itself, it is no longer some client's version
+        post.app_id = None
+        post.recheck = None
 
     except (NotFoundError, TargetUserBannedError):
         db.rollback()
@@ -392,6 +395,8 @@ def api_post_ebdi_post_refresh(
         if post.exists:
             post.deleted_at = func.now()
         post.exists = False
+        post.app_id = None
+        post.recheck = None
     except Exception as error:
         db.rollback()
         l.warning("post %s refresh failed: %r", post_id, error)

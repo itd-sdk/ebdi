@@ -7,8 +7,10 @@ from sqlalchemy import func
 from sqlalchemy.dialects.postgresql import insert
 
 from app.routers.api.ebdi.protocol import CommentBody
-from app.schemas import Comment, Post, User
+from app.schemas import Comment, Post
 from app.services.db import Session
+from app.services.revoke import RECHECK_CREATED
+from app.services.user_content import set_user_exists  # noqa: F401, re-exported
 
 
 def flatten_comments(
@@ -28,6 +30,10 @@ def flatten_comments(
         yield from flatten_comments(comment.replies, post_id, comment.comment_id)
 
 
+# written on insert only, a row keeps the client that found it
+INSERT_ONLY = {"found_app_id"}
+
+
 def upsert(db: Session, model: type[Post] | type[Comment], key: str, rows: list[dict]):
     # chunks keep a single statement below the postgres bind parameters limit
     for i in range(0, len(rows), 1000):
@@ -35,59 +41,62 @@ def upsert(db: Session, model: type[Post] | type[Comment], key: str, rows: list[
         db.execute(
             stmt.on_conflict_do_update(
                 index_elements=[key],
-                set_={c: stmt.excluded[c] for c in rows[0] if c != key}
+                set_={
+                    c: stmt.excluded[c]
+                    for c in rows[0]
+                    if c != key and c not in INSERT_ONLY
+                }
             )
         )
 
 
 def save_comments(
-    db: Session, post_id: UUID, comments: list[CommentBody], complete: bool
+    db: Session,
+    post_id: UUID,
+    comments: list[CommentBody],
+    complete: bool,
+    app_id: int | None = None,
 ) -> int:
     """Upsert the comment tree, returns how many stored comments were marked deleted.
 
     complete means the tree holds every comment of the post, so stored comments
-    missing in it were deleted.
+    missing in it were deleted. app_id is the client that sent the tree.
     """
     # same comment can come twice (pagination shifts), one insert
     # with duplicate keys fails, so keep the first occurrence
     rows: dict[UUID, dict] = {}
     for row in flatten_comments(comments, post_id):
-        rows.setdefault(row["comment_id"], {**row, "exists": True, "deleted_at": None})
+        rows.setdefault(
+            row["comment_id"],
+            {
+                **row,
+                "exists": True,
+                "deleted_at": None,
+                "app_id": app_id,
+                "found_app_id": app_id,
+                "updated_at": func.now(),
+                "recheck": None,
+            },
+        )
     upsert(db, Comment, "comment_id", list(rows.values()))
     if not complete:
         return 0
-    return (
+    missing = (
         db.query(Comment)
         .where(Comment.post_id == post_id)
-        .where(Comment.exists.is_(True))
         .where(Comment.comment_id.not_in(rows.keys()))
-        .update(
-            {Comment.exists: False, Comment.deleted_at: func.now()},
-            synchronize_session=False
-        )
     )
-
-
-def delete_user_comments(db: Session, user_id: UUID) -> int:
-    # ITD removes all comments of a banned user but keeps the comment counters,
-    # so the comments would never be refetched and have to be marked here
-    return (
-        db.query(Comment)
-        .where(Comment.author_id == user_id)
-        .where(Comment.exists.is_(True))
-        .update(
-            {Comment.exists: False, Comment.deleted_at: func.now()},
-            synchronize_session=False
-        )
+    # a comment a revoked app made up is removed, there is nothing to keep
+    missing.where(Comment.recheck == RECHECK_CREATED).delete(synchronize_session=False)
+    missing.where(Comment.recheck.is_not(None)).update(
+        {Comment.recheck: None}, synchronize_session=False
     )
-
-
-def set_user_exists(db: Session, user: User, exists: bool) -> None:
-    """Keeps deleted_at with exists, a missing user loses their comments"""
-    if exists:
-        user.deleted_at = None
-    else:
-        if user.exists:
-            user.deleted_at = func.now()
-        delete_user_comments(db, user.user_id)
-    user.exists = exists
+    return missing.where(Comment.exists.is_(True)).update(
+        {
+            Comment.exists: False,
+            Comment.deleted_at: func.now(),
+            Comment.app_id: app_id,
+            Comment.updated_at: func.now(),
+        },
+        synchronize_session=False,
+    )

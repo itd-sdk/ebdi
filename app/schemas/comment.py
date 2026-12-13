@@ -39,6 +39,13 @@ class Comment(Base):
     replies_count: Mapped[int] = mapped_column(default=0, index=True)
     exists: Mapped[bool] = mapped_column(default=True, server_default=true())
     deleted_at: Mapped[datetime | None]  # when exists became false
+    updated_at: Mapped[datetime | None]  # last saved by a client, None before 2026-12
+    # apps.id of the client that last created or changed it, None for the site
+    app_id: Mapped[int | None] = mapped_column(index=True)
+    found_app_id: Mapped[int | None]  # the client that sent it first, never changes
+    # set by revoking that app until an honest client sees it again:
+    # "created" is removed when missing, "changed" is marked deleted
+    recheck: Mapped[str | None]
 
     replies: Mapped[list["Comment"]] = relationship(
         order_by="Comment.created_at", viewonly=True

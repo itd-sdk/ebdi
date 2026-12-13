@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ARRAY, func
+from sqlalchemy import ARRAY, false, func
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -13,9 +13,9 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
     user_id: Mapped[UUID] = mapped_column(unique=True)
-    found_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    found_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
     updated_at: Mapped[datetime] = mapped_column(
-        server_default=func.now(), onupdate=func.now()
+        server_default=func.now(), onupdate=func.now(), index=True
     )
     created_at: Mapped[datetime | None]
     username: Mapped[str] = mapped_column(index=True)
@@ -34,3 +34,5 @@ class User(Base):
     banner: Mapped[str | None]
     last_seen: Mapped[str | None]
     posts_updated_at: Mapped[datetime | None] = mapped_column(index=True)
+    # a revoked app touched posts on the profile, the next pass is a full one
+    posts_recheck: Mapped[bool] = mapped_column(default=False, server_default=false())

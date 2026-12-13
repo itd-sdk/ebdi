@@ -19,3 +19,6 @@ class UserProfileSnapshot(Base):
     recorded_at: Mapped[datetime]
     # only the fields that were known: old backups have no bio and banner
     data: Mapped[dict] = mapped_column(JSONB)
+    # apps.id of the client that sent it, None for imports, the site and
+    # the state before a first recorded change
+    app_id: Mapped[int | None] = mapped_column(index=True)

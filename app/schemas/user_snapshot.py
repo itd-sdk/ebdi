@@ -21,3 +21,6 @@ class UserSnapshot(Base):
     following_count: Mapped[int]
     posts_count: Mapped[int]
     exists: Mapped[bool]
+    # apps.id of the client that sent it, None for imports, the site and
+    # the state before a first recorded change
+    app_id: Mapped[int | None] = mapped_column(index=True)
