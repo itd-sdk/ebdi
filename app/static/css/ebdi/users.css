@@ -984,18 +984,11 @@ html {
     color: #ccc;
 }
 
-/* the registration day is not exact, the hint tells why */
+/* the registration day is not exact, the title tells why, as the share does */
 .date-approximate {
-    text-decoration: underline dotted;
-    text-underline-offset: 3px;
     cursor: help;
-}
-
-.dialog-date-hint {
-    max-width: 220px;
-    margin-top: 2px;
-    font-size: 12px;
-    color: #999;
+    text-decoration: underline dotted #6a645e;
+    text-underline-offset: 3px;
 }
 
 .dialog-label-value {

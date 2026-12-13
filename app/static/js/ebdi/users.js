@@ -764,10 +764,7 @@ function registration_info(user, with_time = true) {
         return { text, hint: "" };
     }
     if (!user.registered_approx) {
-        return {
-            text: month,
-            hint: "ИТД показывает только месяц регистрации, день неизвестен",
-        };
+        return { text: month, hint: "ИТД показывает только месяц регистрации" };
     }
     // a plain date, read in UTC so no time zone moves the day
     const day = new Date(user.registered_approx + "T00:00:00Z")
@@ -781,9 +778,8 @@ function registration_info(user, with_time = true) {
     return {
         text: "~" + day,
         hint:
-            `Примерная дата: ИТД показывает только месяц регистрации (${month}), ` +
-            `день взят по ${REGISTRATION_TRACES[user.registered_approx_by]}. ` +
-            "Зарегистрироваться могли в этот день или раньше",
+            `Примерная дата по ${REGISTRATION_TRACES[user.registered_approx_by]}, ` +
+            `регистрация была в этот день или раньше / ИТД показывает только месяц: ${month}`,
     };
 }
 
@@ -950,13 +946,11 @@ function render_dialog_dates(user) {
         const item = create("div", "dialog-date");
         item.append(create("div", "dialog-date-label", entry.label));
         const value_node = create("div", "dialog-date-value", value);
-        item.append(value_node);
         if (hint) {
             value_node.title = hint;
             value_node.classList.add("date-approximate");
-            // titles do not show on phones, the hint is spelled out too
-            item.append(create("div", "dialog-date-hint", hint));
         }
+        item.append(value_node);
         container.append(item);
     }
 }
