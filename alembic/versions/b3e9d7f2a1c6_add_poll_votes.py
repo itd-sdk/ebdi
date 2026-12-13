@@ -1,7 +1,7 @@
 """add poll votes
 
 Revision ID: b3e9d7f2a1c6
-Revises: e9a3c5d7b2f4
+Revises: f4b8c2d6e1a7
 Create Date: 2026-12-05
 
 """
@@ -15,7 +15,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "b3e9d7f2a1c6"
-down_revision: Union[str, Sequence[str], None] = "e9a3c5d7b2f4"
+down_revision: Union[str, Sequence[str], None] = "f4b8c2d6e1a7"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
