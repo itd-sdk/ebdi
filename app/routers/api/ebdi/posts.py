@@ -85,6 +85,27 @@ def attachment_filter(
     return conditions
 
 
+def post_kind_filter(
+    text: bool, photo: bool, video: bool, audio: bool, poll: bool
+) -> list:
+    """attachment_filter for posts, a poll is one more kind; a post shows
+    when one of its kinds is checked, text is a post with neither"""
+    kinds = {"photo": photo, "video": video, "audio": audio}
+    if not text and not poll and not any(kinds.values()):
+        return [false()]
+    has_poll = Post.poll_question.is_not(None)
+    conditions = [
+        ~has_attachment(Post.attachments, kind) for kind, on in kinds.items() if not on
+    ]
+    if not poll:
+        conditions.append(~has_poll)
+    if not text:
+        conditions.append(
+            or_(*(has_attachment(Post.attachments, kind) for kind in kinds), has_poll)
+        )
+    return conditions
+
+
 def matching_users(username: str):
     """user_id of users with this username, deleted accounts may share it"""
     return select(User.user_id).where(
@@ -167,6 +188,8 @@ class PostResponse(BaseModel):
     poll_question: str | None
     poll_options: list[str] | None
     poll_multiple: bool | None
+    poll_votes: list[int] | None
+    poll_total_votes: int | None
     dominant: str | None
     original_post_id: UUID | None
     wall_recipient_id: UUID | None
@@ -206,6 +229,8 @@ def to_response(
         poll_question=post.poll_question,
         poll_options=post.poll_options,
         poll_multiple=post.poll_multiple,
+        poll_votes=post.poll_votes,
+        poll_total_votes=post.poll_total_votes,
         dominant=post.dominant,
         original_post_id=post.original_post_id,
         wall_recipient_id=post.wall_recipient_id,
@@ -245,6 +270,7 @@ def api_get_ebdi_posts(
     photo: bool = True,  # posts with attachments of these kinds
     video: bool = True,
     audio: bool = True,
+    poll: bool = True,  # posts with a poll
     seed: str = Query("", max_length=32),  # shuffle of the random sort
     offset: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=50),
@@ -253,7 +279,7 @@ def api_get_ebdi_posts(
     query = posts_with_users(db)
     if not deleted:
         query = query.where(Post.exists.is_(True))
-    for condition in attachment_filter(Post.attachments, text, photo, video, audio):
+    for condition in post_kind_filter(text, photo, video, audio, poll):
         query = query.where(condition)
     if q.strip():
         query = query.where(Post.content.ilike(ilike_pattern(q.strip()), escape="\\"))
@@ -377,6 +403,9 @@ def api_post_ebdi_post_refresh(
         post.edited_at = itd_post.edited_at
         post.dominant = itd_post.dominant
         post.attachments = [attachment.url for attachment in itd_post.attachments]
+        if itd_post.poll:
+            post.poll_votes = [option.votes for option in itd_post.poll.options]
+            post.poll_total_votes = itd_post.poll.total_votes
         post.exists = True
         post.deleted_at = None
         # fetched by the site itself, it is no longer some client's version

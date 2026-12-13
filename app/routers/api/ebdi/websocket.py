@@ -542,6 +542,9 @@ async def handle_post(conn: Connection, request: PostRequest):
     }
     if row["reposts_count"] is None:
         del row["reposts_count"]
+    if row["poll_votes"] is None:
+        del row["poll_votes"]
+        del row["poll_total_votes"]
     if conn.task.renew_found_at:
         # regular passes and manual full rescans keep the first found_at
         row["found_at"] = func.now()

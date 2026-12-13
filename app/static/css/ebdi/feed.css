@@ -611,8 +611,46 @@
 }
 
 .post-poll-option {
+    /* the bar is a gradient, so --share fills the option without extra nodes */
+    --share: 0%;
+    --bar: var(--border);
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
     padding: 6px 10px;
-    background-color: var(--surface-raised);
+    background: linear-gradient(
+        to right,
+        var(--bar) var(--share),
+        var(--surface-raised) var(--share)
+    );
+}
+
+.post-poll-option.leader {
+    /* the bar of the leader leans to the accent, in both themes */
+    --bar: color-mix(in srgb, var(--border) 85%, #eb5e1b);
+}
+
+.post-poll-option-text {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.post-poll-option-result {
+    display: flex;
+    gap: 8px;
+    flex-shrink: 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.post-poll-option-votes {
+    color: var(--text-dim);
+}
+
+.post-poll-option-percent {
+    min-width: 3.5ch;
+    text-align: right;
+    font-weight: 600;
 }
 
 .post-poll-note {
