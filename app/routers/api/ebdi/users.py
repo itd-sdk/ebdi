@@ -53,7 +53,6 @@ class UserOrder(Enum):
     followers = "followers_count"
     following = "following_count"
     posts_count = "posts_count"
-    created_at = "created_at"
     found_at = "found_at"
     updated_at = "updated_at"
 
@@ -71,13 +70,8 @@ def apply_filters(query, clan, verified, has_itdp, exists):
 
 
 def order_column(order: UserOrder):
-    """The list always goes from the biggest value"""
-    ordered = getattr(User, order.value).desc()
-    if order == UserOrder.created_at:
-        # created_at can be empty, those users go last; the other columns are
-        # never empty and keep their plain index order
-        ordered = ordered.nulls_last()
-    return ordered
+    """The list always goes from the biggest value, the columns are never empty"""
+    return getattr(User, order.value).desc()
 
 
 def build_users_query(
@@ -106,13 +100,7 @@ def rank_users(
     first = users[0]
     value = getattr(first, order.value)
     # rows ahead of the batch, ties broken by id to match the ordering
-    if value is None:
-        ahead = or_(col.is_not(None), and_(col.is_(None), User.id < first.id))
-    else:
-        ahead = or_(
-            col > value,
-            and_(col == value, User.id < first.id)
-        )
+    ahead = or_(col > value, and_(col == value, User.id < first.id))
     base = (
         apply_filters(
             db.query(func.count(User.id)).where(User.exists.is_(True)),
