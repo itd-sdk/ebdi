@@ -70,23 +70,27 @@ def apply_filters(query, clan, verified, has_itdp, exists):
     return query
 
 
-def order_column(col, descending: bool):
-    # created_at can be empty, those users go last in both directions
-    return (col.desc() if descending else col.asc()).nulls_last()
+def order_column(order: UserOrder, descending: bool):
+    col = getattr(User, order.value)
+    ordered = col.desc() if descending else col.asc()
+    if order == UserOrder.created_at:
+        # created_at can be empty, those users go last in both directions;
+        # the other columns are never empty and keep their plain index order
+        ordered = ordered.nulls_last()
+    return ordered
 
 
 def build_users_query(
     db: Session,
-    order: UserOrder,  # такая небольшая пасхалка, можно сделать ордер по дате обновления
+    order: UserOrder,
     descending: bool,
     clan: str | None,
     verified: bool | None,
     has_itdp: bool | None,
     exists: bool | None
 ):
-    col = getattr(User, order.value)
     query = apply_filters(db.query(User), clan, verified, has_itdp, exists)
-    return query.order_by(order_column(col, descending), User.id)
+    return query.order_by(order_column(order, descending), User.id)
 
 
 def rank_users(
@@ -420,7 +424,7 @@ def api_get_ebdi_user_search(
                 User.display_name.ilike(pattern, escape="\\")
             )
         )
-        .order_by(order_column(col, descending), User.id)
+        .order_by(order_column(order, descending), User.id)
         .limit(20)
         .all()
     )

@@ -485,9 +485,90 @@ html {
     text-align: center;
 }
 
-.user-created-at {
+.user-date {
     width: 180px;
     text-align: center;
+}
+
+#sort-dropdown {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+#sort-picker {
+    position: relative;
+    z-index: 11;
+}
+
+#sort-label {
+    font-size: 14px;
+    color: #bbb;
+}
+
+#sort-button {
+    height: 36px;
+    padding: 0 14px;
+    gap: 10px;
+    font-size: 14px;
+}
+
+#sort-button img {
+    transform: rotate(90deg);
+}
+
+#sort-button[aria-expanded="true"] img {
+    transform: rotate(-90deg);
+}
+
+#sort-direction {
+    width: 36px;
+    height: 36px;
+    padding: 0;
+    justify-content: center;
+}
+
+/* the icon is drawn descending, flipped it reads ascending */
+#sort-direction.ascending img {
+    transform: scaleY(-1);
+}
+
+/* the sort made the row wider than a laptop screen */
+#controls {
+    width: auto;
+    max-width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+    column-gap: 40px;
+    row-gap: 14px;
+}
+
+#sort-options {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    min-width: 100%;
+    background-color: #2c2a27;
+    border: #494037 1px solid;
+}
+
+#sort-options [role="option"] {
+    padding: 8px 14px;
+    font-size: 14px;
+    color: #ddd;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+#sort-options [role="option"]:hover,
+#sort-options [role="option"]:focus {
+    outline: none;
+    background-color: #494037;
+    color: #fff;
+}
+
+#sort-options [role="option"][aria-selected="true"] {
+    color: #ff854d;
 }
 
 @media (max-width: 1000px) {
@@ -512,29 +593,46 @@ html {
         font-size: 11px;
     }
 
-    .user-created-at {
-        display: none;
-    }
-
     .user-followers,
     .user-following,
     .user-posts {
         width: 100px;
         font-size: 13px;
     }
+
+    /* the registration date gives way, a date sort takes the place of posts */
+    .user-date {
+        display: none;
+        width: 140px;
+        font-size: 13px;
+    }
+
+    #rows[data-order="found_at"] .user-date,
+    #rows[data-order="updated_at"] .user-date {
+        display: block;
+    }
+
+    #rows[data-order="found_at"] .user-posts,
+    #rows[data-order="updated_at"] .user-posts {
+        display: none;
+    }
 }
 
+/* phones show only the column of the sort */
 @media (max-width: 550px) {
-    .user-posts {
+    #rows .row-right > div {
         display: none;
+    }
+
+    #rows[data-order="followers_count"] .user-followers,
+    #rows[data-order="following_count"] .user-following,
+    #rows[data-order="posts_count"] .user-posts,
+    #rows[data-order="found_at"] .user-date,
+    #rows[data-order="updated_at"] .user-date {
+        display: block;
     }
 }
 
-@media (max-width: 450px) {
-    .user-following {
-        display: none;
-    }
-}
 #user-dialog {
     padding: 0;
     border: none;
