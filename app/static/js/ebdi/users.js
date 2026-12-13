@@ -3,7 +3,6 @@ const SEARCH_DELAY = 500;
 
 const DEFAULT_STATE = {
     order: "followers_count",
-    descending: true,
     verified: "",
     has_itdp: "",
     clan: "",
@@ -11,7 +10,7 @@ const DEFAULT_STATE = {
 };
 
 const URL_KEYS = Object.keys(DEFAULT_STATE);
-const BOOL_KEYS = ["descending", "show_deleted"];
+const BOOL_KEYS = ["show_deleted"];
 const RADIO_FILTERS = ["verified", "has_itdp"];
 const LIST_FILTERS = ["verified", "has_itdp", "clan"];
 // the date column shows the date of the sort, the registration date otherwise
@@ -74,7 +73,6 @@ function read_url_state() {
     // links from older versions may carry sorts that no longer exist
     if (!sort_options().some((option) => option.dataset.value == state.order)) {
         state.order = DEFAULT_STATE.order;
-        state.descending = DEFAULT_STATE.descending;
     }
     console.info("restored state from url", location.search);
 }
@@ -103,11 +101,6 @@ function update_sort_controls() {
             get_el("sort-value").textContent = option.textContent;
         }
     }
-    const direction = get_el("sort-direction");
-    const label = state.descending ? "По убыванию" : "По возрастанию";
-    direction.title = label;
-    direction.setAttribute("aria-label", label);
-    direction.classList.toggle("ascending", !state.descending);
     const date_header = get_el("date-header");
     date_header.textContent = DATE_HEADERS[state.order] ?? "Дата регистрации";
     date_header.parentElement.dataset.order =
@@ -140,7 +133,6 @@ function apply_state_to_controls() {
 function build_params(extra = {}) {
     const params = new URLSearchParams({
         order: state.order,
-        descending: state.descending,
         ...extra,
     });
     for (const key of LIST_FILTERS) {
@@ -581,7 +573,6 @@ async function fetch_candidates(query) {
     const params = new URLSearchParams({
         query: query,
         order: state.order,
-        descending: state.descending,
     });
     try {
         const res = await fetch("/api/ebdi/users/search?" + params);
@@ -1595,7 +1586,6 @@ function init_sort_controls() {
         button.focus();
         if (option.dataset.value != state.order) {
             state.order = option.dataset.value;
-            state.descending = true;
             update_sort_controls();
             reload();
         }
@@ -1625,11 +1615,6 @@ function init_sort_controls() {
         if (!get_el("sort-picker").contains(event.target)) {
             toggle_sort_dropdown(false);
         }
-    });
-    get_el("sort-direction").addEventListener("click", () => {
-        state.descending = !state.descending;
-        update_sort_controls();
-        reload();
     });
 }
 
