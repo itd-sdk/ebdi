@@ -285,7 +285,11 @@ function render_user(user) {
     node.querySelector(".user-posts").textContent = format_number(
         user.posts_count,
     );
-    node.querySelector(".user-date").textContent = format_row_date(user);
+    const date = node.querySelector(".user-date");
+    const { text, hint } = format_row_date(user);
+    date.textContent = text;
+    date.title = hint;
+    date.classList.toggle("date-approximate", hint != "");
 
     apply_style(node, user?.bio);
     return node;
@@ -294,7 +298,7 @@ function render_user(user) {
 function format_row_date(user) {
     if (state.order in DATE_HEADERS) {
         // many users share a day here, the time tells them apart
-        return new Date(user[state.order])
+        const text = new Date(user[state.order])
             .toLocaleString("ru-RU", {
                 year: "numeric",
                 month: "short",
@@ -303,16 +307,11 @@ function format_row_date(user) {
                 minute: "2-digit",
             })
             .replace(" г.", "");
+        return { text, hint: "" };
     }
     return user.created_at
-        ? new Date(user.created_at)
-              .toLocaleString("ru-RU", {
-                  year: "numeric",
-                  month: "long",
-                  day: "numeric",
-              })
-              .replace(" г.", "")
-        : "-";
+        ? registration_info(user, false)
+        : { text: "-", hint: "" };
 }
 
 const BORDERS = new Set([
@@ -719,6 +718,75 @@ function format_date(value) {
         .replace(" г.", "");
 }
 
+// итд lost the exact registration time of most users, only the month is
+// kept and the time is set to noon of the 1st in UTC
+function registration_month(value) {
+    const date = new Date(value);
+    let year, month;
+    if (
+        date.getUTCDate() == 1 &&
+        date.getUTCHours() == 12 &&
+        date.getUTCMinutes() == 0 &&
+        date.getUTCSeconds() == 0 &&
+        date.getUTCMilliseconds() == 0
+    ) {
+        [year, month] = [date.getUTCFullYear(), date.getUTCMonth()];
+    } else {
+        // the same placeholder stored as the server's local time
+        const match = /^(\d{4})-(\d{2})-01T12:00:00(\.0+)?([+-]|Z|$)/.exec(value);
+        if (!match) {
+            return null;
+        }
+        [year, month] = [Number(match[1]), Number(match[2]) - 1];
+    }
+    return new Date(Date.UTC(year, month, 15))
+        .toLocaleString("ru-RU", { year: "numeric", month: "long", timeZone: "UTC" })
+        .replace(" г.", "");
+}
+
+// the first trace of the user the server took the day from
+const REGISTRATION_TRACES = {
+    post: "первому посту",
+    comment: "первому комментарию",
+    history: "первой записи в истории профиля",
+    found: "дате добавления в ЕБДИ",
+};
+
+// the registration date to show, approximate ones carry a hint why
+function registration_info(user, with_time = true) {
+    const month = registration_month(user.created_at);
+    if (!month) {
+        const text = with_time
+            ? format_date(user.created_at)
+            : new Date(user.created_at)
+                  .toLocaleString("ru-RU", {
+                      year: "numeric",
+                      month: "long",
+                      day: "numeric",
+                  })
+                  .replace(" г.", "");
+        return { text, hint: "" };
+    }
+    if (!user.registered_approx) {
+        return { text: month, hint: "ИТД показывает только месяц регистрации" };
+    }
+    // a plain date, read in UTC so no time zone moves the day
+    const day = new Date(user.registered_approx + "T00:00:00Z")
+        .toLocaleString("ru-RU", {
+            year: "numeric",
+            month: "long",
+            day: "numeric",
+            timeZone: "UTC",
+        })
+        .replace(" г.", "");
+    return {
+        text: "~" + day,
+        hint:
+            `Примерная дата по ${REGISTRATION_TRACES[user.registered_approx_by]}, ` +
+            `регистрация была в этот день или раньше / ИТД показывает только месяц: ${month}`,
+    };
+}
+
 function create(tag, class_name, text) {
     const node = document.createElement(tag);
     if (class_name) {
@@ -852,6 +920,7 @@ function render_dialog_dates(user) {
             continue;
         }
         let value;
+        let hint = "";
         if (entry.field == "last_seen") {
             if (
                 ["recently", "minutes", "hours", "just_now"].includes(
@@ -868,6 +937,8 @@ function render_dialog_dates(user) {
             } else {
                 value = "Скрыто";
             }
+        } else if (entry.field == "created_at") {
+            ({ text: value, hint } = registration_info(user));
         } else {
             value = format_date(user[entry.field]);
             if (!value) {
@@ -878,7 +949,12 @@ function render_dialog_dates(user) {
         }
         const item = create("div", "dialog-date");
         item.append(create("div", "dialog-date-label", entry.label));
-        item.append(create("div", "dialog-date-value", value));
+        const value_node = create("div", "dialog-date-value", value);
+        if (hint) {
+            value_node.title = hint;
+            value_node.classList.add("date-approximate");
+        }
+        item.append(value_node);
         container.append(item);
     }
 }
@@ -1056,10 +1132,14 @@ function render_dialog_history(history, user) {
     }
     const points = [...history.points];
     // an account starts empty: registration is the first point of every line
-    const registered = Date.parse(user.created_at);
+    // an approximate day is a plain date, its midnight in the local time
+    const registered_at = user.registered_approx
+        ? user.registered_approx + "T00:00:00"
+        : user.created_at;
+    const registered = Date.parse(registered_at);
     if (registered && points.length && registered < Date.parse(points[0].t)) {
         points.unshift({
-            t: user.created_at,
+            t: registered_at,
             followers: 0,
             following: 0,
             posts: 0,
@@ -1128,10 +1208,10 @@ function render_dialog_history(history, user) {
                 tooltip: {
                     callbacks: {
                         title: (items) => {
-                            const date = format_date(items[0].parsed.x);
-                            return points[items[0].dataIndex].registration
-                                ? `Регистрация, ${date}`
-                                : date;
+                            const point = points[items[0].dataIndex];
+                            return point.registration
+                                ? `Регистрация, ${registration_info(user).text}`
+                                : format_date(items[0].parsed.x);
                         },
                         footer: (items) => {
                             const since = gap_before(
