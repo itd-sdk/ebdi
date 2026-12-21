@@ -757,11 +757,14 @@ html[data-theme="light"]
         [src$="/arrow.svg"],
         [src$="/download.svg"],
         [src$="/fork.svg"],
+        [src$="/github.svg"],
         [src$="/history.svg"],
+        [src$="/itd.svg"],
         [src$="/open-in-new.svg"],
         [src$="/refresh.svg"],
         [src$="/search.svg"],
-        [src$="/settings.svg"]
+        [src$="/settings.svg"],
+        [src$="/telegram.svg"]
     ) {
     filter: brightness(0.25);
 }
@@ -769,4 +772,8 @@ html[data-theme="light"]
 /* the logo is drawn on a dark background, the light theme has its own */
 html[data-theme="light"] #banner {
     content: url("/static/images/ebdi-light.png");
+}
+
+html[data-theme="light"] #footer-logo {
+    content: url("/static/images/logo-vertical-light.png");
 }
