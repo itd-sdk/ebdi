@@ -1604,12 +1604,6 @@ function init_user_dialog() {
     });
     get_el("dialog-close").addEventListener("click", close_user_dialog);
     get_el("dialog-refresh").addEventListener("click", refresh_dialog_user);
-    get_el("dialog-graph").addEventListener("click", () =>
-        window.open(
-            "/ebdi/graph?" + new URLSearchParams({ user: dialog_user.username }),
-            "_blank",
-        ),
-    );
     // get_el("dialog-download").addEventListener("click", download_dialog_card);
     get_el("dialog-profile-history").addEventListener(
         "click",
