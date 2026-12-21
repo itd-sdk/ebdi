@@ -108,7 +108,9 @@ def set_task_weights(weights: dict[str, int]) -> None:
 
 @dataclass
 class Task:
-    app: App
+    # a plain name: tasks outlive the connection's session, an orm object
+    # would be detached once it closes
+    app_name: str
     type: TaskType
     targets: list[User] = field(default_factory=list)
     prefix: str | None = None
@@ -151,14 +153,14 @@ def take_manual_task(db: Session, app: App) -> Task | None:
             continue
         manual_tasks.remove(manual)
         if manual.type == TaskType.create:
-            return Task(app, TaskType.create, prefix=manual.query, manual=True)
+            return Task(app.name, TaskType.create, prefix=manual.query, manual=True)
         targets = db.query(User).where(User.username.in_(manual.usernames)).all()
         if not targets:
             l.warning("manual task %s: no users %s", manual.id, manual.usernames)
             continue
         if manual.type == TaskType.posts:
             targets = targets[:1]
-        return Task(app, manual.type, targets, full=manual.full, manual=True)
+        return Task(app.name, manual.type, targets, full=manual.full, manual=True)
     return None
 
 
@@ -173,7 +175,7 @@ def remove_expired_tasks():
     now = datetime.now()
     expired = [t for t in tasks if now - t.started_at > timedelta(minutes=15)]
     for t in expired:
-        l.warning("expire task for %s", t.app.name)
+        l.warning("expire task for %s", t.app_name)
         tasks.remove(t)
 
 
@@ -241,7 +243,7 @@ def update_task(db: Session, app: App) -> Task | None:
         .limit(20)
         .all()
     )
-    return Task(app, TaskType.update, targets) if targets else None
+    return Task(app.name, TaskType.update, targets) if targets else None
 
 
 def posts_new_task(db: Session, app: App) -> Task | None:
@@ -263,7 +265,7 @@ def posts_new_task(db: Session, app: App) -> Task | None:
     )
     if target is None:
         return None
-    return Task(app, TaskType.posts, [target], full=target.posts_recheck)
+    return Task(app.name, TaskType.posts, [target], full=target.posts_recheck)
 
 
 def posts_recheck_task(db: Session, app: App) -> Task | None:
@@ -288,7 +290,7 @@ def posts_recheck_task(db: Session, app: App) -> Task | None:
         .order_by(desc(overdue))
         .first()
     )
-    return Task(app, TaskType.posts, [target]) if target is not None else None
+    return Task(app.name, TaskType.posts, [target]) if target is not None else None
 
 
 def create_task(db: Session, app: App) -> Task | None:
@@ -296,7 +298,7 @@ def create_task(db: Session, app: App) -> Task | None:
     prefix = settings.search_cursor
     settings.search_cursor = increment_prefix(prefix)
     db.commit()
-    return Task(app, TaskType.create, prefix=prefix)
+    return Task(app.name, TaskType.create, prefix=prefix)
 
 
 TASK_BUILDERS = {
@@ -400,7 +402,7 @@ class Connection:
         await self.websocket.send_text(message.model_dump_json())
 
     async def error(self, detail: str) -> None:
-        l.error("(%s) %s", self.app.name, detail)
+        l.error("(%s) %s", self.name, detail)
         await self.send(ErrorResponse(detail=detail))
 
     async def get_target(self, task_type: TaskType, target_id: UUID) -> User | None:
@@ -660,14 +662,17 @@ async def api_websocket_ebdi(
     if app.name in revoking:
         await websocket.close(CloseCode.invalid_token, "app token revoked")
         return
-    if app.name in connections or app.name in [task.app.name for task in tasks]:
+    if app.name in connections or app.name in [task.app_name for task in tasks]:
         l.info("decline reason=already exists")
         await websocket.close(CloseCode.task_exists, "task already exists")
         return
 
     await websocket.accept()
-    conn = Connection(websocket, db, app, name=app.name)
-    connections[app.name] = conn
+    # logs and cleanup below read this copy: after a failed commit app.name
+    # raises, and the task must leave `tasks` before the session closes
+    name = app.name
+    conn = Connection(websocket, db, app, name=name)
+    connections[name] = conn
     try:
         while True:
             timeout = 60
@@ -676,7 +681,7 @@ async def api_websocket_ebdi(
             try:
                 data = await wait_for(websocket.receive_text(), timeout)
             except TimeoutError:
-                l.error("(%s) timeout", app.name)
+                l.error("(%s) timeout", name)
                 await websocket.close(CloseCode.timeout, "timeout")
                 return
 
@@ -704,14 +709,14 @@ async def api_websocket_ebdi(
                     await handle_posts_done(conn, request)
 
     except (WebSocketDisconnect, ConnectionClosedError):
-        l.warning("(%s) disconnect", app.name)
+        l.warning("(%s) disconnect", name)
     except RuntimeError:
         # a reply after the admin panel closed the socket
         if not conn.revoked:
             raise
-        l.warning("(%s) revoked", app.name)
+        l.warning("(%s) revoked", name)
     finally:
-        if connections.get(app.name) is conn:
-            del connections[app.name]
         if conn.task is not None and conn.task in tasks:
             tasks.remove(conn.task)
+        if connections.get(name) is conn:
+            del connections[name]
