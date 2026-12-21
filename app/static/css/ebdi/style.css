@@ -570,9 +570,9 @@ emoji-picker {
 
 /* settings: the gear in the corner and its panel */
 #settings {
-    position: absolute;
-    top: 16px;
-    right: 16px;
+    position: fixed;
+    top: 20px;
+    right: 20px;
     z-index: 30;
 }
 
@@ -588,11 +588,6 @@ emoji-picker {
 #settings-button img {
     width: 20px;
     height: 20px;
-    transition: rotate 0.3s;
-}
-
-#settings-button[aria-expanded="true"] img {
-    rotate: 60deg;
 }
 
 #settings-panel {
