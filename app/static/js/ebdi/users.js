@@ -105,7 +105,9 @@ function update_sort_controls() {
     date_header.textContent = DATE_HEADERS[state.order] ?? "Дата регистрации";
     date_header.parentElement.dataset.order =
         state.order in DATE_HEADERS ? state.order : "created_at";
-    for (const cell of get_el("rows-header").querySelectorAll(".row-right > div")) {
+    for (const cell of get_el("rows-header").querySelectorAll(
+        ".row-right > div",
+    )) {
         cell.classList.toggle("sort-active", cell.dataset.order == state.order);
     }
     // narrow screens keep the sorted column and hide the rest first
@@ -276,12 +278,15 @@ function render_user(user) {
         display_name.appendChild(icon);
     }
     node.querySelector(".user-username").textContent = "@" + user.username;
-    node.querySelector(".user-followers").textContent =
-        new Intl.NumberFormat().format(user.followers_count);
-    node.querySelector(".user-following").textContent =
-        new Intl.NumberFormat().format(user.following_count);
-    node.querySelector(".user-posts").textContent =
-        new Intl.NumberFormat().format(user.posts_count);
+    node.querySelector(".user-followers").textContent = format_number(
+        user.followers_count,
+    );
+    node.querySelector(".user-following").textContent = format_number(
+        user.following_count,
+    );
+    node.querySelector(".user-posts").textContent = format_number(
+        user.posts_count,
+    );
     const date = node.querySelector(".user-date");
     const { text, hint } = format_row_date(user);
     date.textContent = text;
@@ -335,7 +340,8 @@ const STYLE_RE = /ebdi:(border|art):([a-z0-9-]{1,16})/gi;
 const STYLE_STRIP_RE = /\s*ebdi:(?:border|art):[a-z0-9-]{1,16}/gi;
 
 function apply_style(node, bio) {
-    if (!bio) return;
+    // borders and arts of the users can be turned off in the settings
+    if (!bio || !ebdi_settings.values.user_styles) return;
     for (const [, slot, raw] of bio.matchAll(STYLE_RE)) {
         const value = raw.toLowerCase();
         if (slot == "border" && BORDERS.has(value)) node.dataset.border = value;
@@ -692,7 +698,7 @@ async function jump_to_user(user) {
 }
 
 function format_number(value) {
-    return new Intl.NumberFormat("ru-RU").format(value);
+    return ebdi_settings.format_count(value);
 }
 
 function format_date(value) {
@@ -729,14 +735,20 @@ function registration_month(value) {
         [year, month] = [date.getUTCFullYear(), date.getUTCMonth()];
     } else {
         // the same placeholder stored as the server's local time
-        const match = /^(\d{4})-(\d{2})-01T12:00:00(\.0+)?([+-]|Z|$)/.exec(value);
+        const match = /^(\d{4})-(\d{2})-01T12:00:00(\.0+)?([+-]|Z|$)/.exec(
+            value,
+        );
         if (!match) {
             return null;
         }
         [year, month] = [Number(match[1]), Number(match[2]) - 1];
     }
     return new Date(Date.UTC(year, month, 15))
-        .toLocaleString("ru-RU", { year: "numeric", month: "long", timeZone: "UTC" })
+        .toLocaleString("ru-RU", {
+            year: "numeric",
+            month: "long",
+            timeZone: "UTC",
+        })
         .replace(" г.", "");
 }
 
@@ -807,7 +819,7 @@ function render_dialog_header(user) {
     const has_banner =
         typeof user.banner == "string" && /^https?:\/\//.test(user.banner);
     banner.style.backgroundImage = has_banner
-        ? `linear-gradient(to bottom, #1e1c1a00, #1e1c1a88), url("${encodeURI(user.banner)}")`
+        ? `linear-gradient(to bottom, transparent, color-mix(in srgb, var(--bg) 53%, transparent)), url("${encodeURI(user.banner)}")`
         : "";
 
     const avatar = get_el("dialog-avatar");
@@ -997,7 +1009,12 @@ const HISTORY_SERIES = [
         color: "#ed6a2d",
         hidden: false,
     },
-    { field: "following", label: "Подписки", color: "#fbeadb", hidden: true },
+    {
+        field: "following",
+        label: "Подписки",
+        color: "--text-warm",
+        hidden: true,
+    },
     { field: "posts", label: "Посты", color: "#88B369", hidden: true },
 ];
 let chart_scripts = null;
@@ -1007,7 +1024,7 @@ const HISTORY_GAP = 14 * 24 * 3600 * 1000;
 const MONTH = 30 * 24 * 3600 * 1000;
 const DEFAULT_HISTORY_MONTHS = 3;
 
-const GAP_COLOR = "#6a645e";
+const GAP_COLOR = "--text-faint";
 
 function is_gap(context) {
     return context.p1.parsed.x - context.p0.parsed.x > HISTORY_GAP;
@@ -1057,7 +1074,7 @@ const gap_labels = {
                 }
                 const text = signed_number(to.y - from.y);
                 const width = ctx.measureText(text).width + 10;
-                ctx.fillStyle = "#1e1c1aee";
+                ctx.fillStyle = chart_color("--bg");
                 ctx.fillRect(x - width / 2, y - 9, width, 18);
                 ctx.fillStyle = dataset.borderColor;
                 ctx.fillText(text, x, y);
@@ -1090,6 +1107,11 @@ function set_history_range(months) {
             Number(tab.dataset.months) == months,
         );
     }
+}
+
+// a color or the name of a theme variable, the chart is drawn on a canvas
+function chart_color(color) {
+    return color.startsWith("--") ? ebdi_settings.css_var(color) : color;
 }
 
 function load_script(src) {
@@ -1163,8 +1185,8 @@ function render_dialog_history(history, user) {
                     x: new Date(point.t).getTime(),
                     y: point[series.field],
                 })),
-                borderColor: series.color,
-                backgroundColor: series.color,
+                borderColor: chart_color(series.color),
+                backgroundColor: chart_color(series.color),
                 hidden: series.hidden,
                 borderWidth: 2,
                 pointRadius: 2,
@@ -1172,7 +1194,7 @@ function render_dialog_history(history, user) {
                     borderDash: (context) =>
                         is_gap(context) ? [5, 5] : undefined,
                     borderColor: (context) =>
-                        is_gap(context) ? GAP_COLOR : undefined,
+                        is_gap(context) ? chart_color(GAP_COLOR) : undefined,
                 },
             })),
         },
@@ -1184,7 +1206,7 @@ function render_dialog_history(history, user) {
             plugins: {
                 legend: {
                     labels: {
-                        color: "#bbb",
+                        color: chart_color("--text-muted"),
                         usePointStyle: true,
                         pointStyle: "dash",
                     },
@@ -1219,16 +1241,16 @@ function render_dialog_history(history, user) {
                     type: "time",
                     max: Date.now(),
                     adapters: { date: { locale: "ru" } },
-                    grid: { color: "#3a3532" },
+                    grid: { color: chart_color("--chart-grid") },
                     ticks: {
-                        color: "#bbb",
+                        color: chart_color("--text-muted"),
                         maxRotation: 0,
                         autoSkipPadding: 20,
                     },
                 },
                 y: {
-                    grid: { color: "#3a3532" },
-                    ticks: { color: "#bbb", precision: 0 },
+                    grid: { color: chart_color("--chart-grid") },
+                    ticks: { color: chart_color("--text-muted"), precision: 0 },
                 },
             },
         },
@@ -1736,6 +1758,22 @@ function observe_controls_stick() {
 
     observer.observe(get_el("controls-box"));
 }
+
+// numbers, borders and the chart colors are drawn into the rows and the dialog
+window.addEventListener("ebdi-settings", (event) => {
+    if (
+        ["compact_numbers", "user_styles", "theme"].includes(event.detail.key)
+    ) {
+        // the loaded rows are drawn anew in place, the scroll position stays
+        for (const user of users_by_id.values()) {
+            update_row(user);
+        }
+        fetch_count();
+        if (dialog_user && get_el("user-dialog").open) {
+            open_user_dialog(dialog_user);
+        }
+    }
+});
 
 document.addEventListener("DOMContentLoaded", async () => {
     user_template = get_el("user-template");

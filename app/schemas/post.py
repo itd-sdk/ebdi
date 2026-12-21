@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import ARRAY, Index, Text, func, true
+from sqlalchemy import ARRAY, Index, Integer, Text, func, true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -48,6 +48,9 @@ class Post(Base):
     poll_question: Mapped[str | None] = mapped_column(Text)
     poll_options: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
     poll_multiple: Mapped[bool | None]
+    # votes of each option in the order of poll_options, None until scraped
+    poll_votes: Mapped[list[int] | None] = mapped_column(ARRAY(Integer))
+    poll_total_votes: Mapped[int | None]  # voters, below the sum in multiple choice
     dominant: Mapped[str | None]  # dominant emoji
     original_post_id: Mapped[UUID | None] = mapped_column(
         index=True

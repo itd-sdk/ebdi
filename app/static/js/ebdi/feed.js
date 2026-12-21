@@ -14,11 +14,11 @@ const FEEDS = {
         error: "постов",
         defaults: {
             deleted: false,
-            marks: false,
             text: true,
             photo: true,
             video: true,
             audio: true,
+            poll: true,
         },
         render: (item) => render_post(item),
     },
@@ -136,6 +136,11 @@ function render_text(
     { red_pens = [], correctors = [], corrector_authors = [] } = {},
 ) {
     text = text || "";
+    // the event marks can be turned off in the settings
+    if (!ebdi_settings.values.marks) {
+        red_pens = [];
+        correctors = [];
+    }
     const authors = new Map(
         corrector_authors.map((author) => [author.user_id, author]),
     );
@@ -260,7 +265,7 @@ function render_text(
 }
 
 function format_number(value) {
-    return new Intl.NumberFormat("ru-RU").format(value);
+    return ebdi_settings.format_count(value);
 }
 
 const MONTHS = [
@@ -478,9 +483,14 @@ function audio_peaks(data, buckets = 600) {
     return peaks;
 }
 
+// through the server the file is repacked for firefox and readable for the
+// waveform; without it the player takes the file straight from итд
 function readable_url(url) {
     const match = url.match(ITD_AUDIO_RE);
-    return match ? "/api/ebdi/media/audio/" + match[2] : url;
+    if (!match || !ebdi_settings.values.audio_proxy) {
+        return url;
+    }
+    return "/api/ebdi/media/audio/" + match[2];
 }
 
 async function decode_audio(url) {
@@ -536,7 +546,7 @@ async function init_waveform(tile) {
     const player = WaveSurfer.create({
         container: wave,
         height: 44,
-        waveColor: "#6a5e50",
+        waveColor: ebdi_settings.css_var("--border-strong"),
         progressColor: "#ed6a2d",
         cursorWidth: 0,
         barWidth: 2,
@@ -775,15 +785,60 @@ function open_lightbox(urls, index) {
     }
 }
 
+function plural(count, one, few, many) {
+    const tens = count % 100;
+    const units = count % 10;
+    if (tens >= 11 && tens <= 14) {
+        return many;
+    }
+    return units == 1 ? one : units >= 2 && units <= 4 ? few : many;
+}
+
 function render_poll(post) {
     const poll = create("div", "post-poll");
     poll.append(create("div", "post-poll-question", post.poll_question));
-    for (const option of post.poll_options || []) {
-        poll.append(create("div", "post-poll-option", option));
+    const options = post.poll_options || [];
+    // votes are null for posts scraped before they were collected
+    const votes =
+        post.poll_votes?.length == options.length ? post.poll_votes : null;
+    // percents are of voters, so in multiple choice they add up to over 100
+    const voters = votes
+        ? post.poll_total_votes || votes.reduce((a, b) => a + b, 0)
+        : 0;
+    const leader = votes ? Math.max(...votes) : 0;
+    options.forEach((text, index) => {
+        const option = create("div", "post-poll-option");
+        option.append(create("span", "post-poll-option-text", text));
+        if (votes) {
+            const count = votes[index];
+            const percent = voters ? Math.round((count / voters) * 100) : 0;
+            option.style.setProperty(
+                "--share",
+                `${voters ? (count / voters) * 100 : 0}%`,
+            );
+            option.classList.toggle("leader", count > 0 && count == leader);
+            const result = create("span", "post-poll-option-result");
+            result.append(
+                create("span", "post-poll-option-votes", format_number(count)),
+                create("span", "post-poll-option-percent", `${percent}%`),
+            );
+            result.title = `${format_number(count)} ${plural(count, "голос", "голоса", "голосов")}`;
+            option.append(result);
+        }
+        poll.append(option);
+    });
+    const notes = [];
+    if (votes) {
+        notes.push(
+            `${format_number(voters)} ${plural(voters, "проголосовал", "проголосовали", "проголосовали")}`,
+        );
+    } else {
+        notes.push("Голоса появятся после следующего обновления поста");
     }
     if (post.poll_multiple) {
-        poll.append(create("div", "post-poll-note", "Можно выбрать несколько"));
+        notes.push("можно выбрать несколько");
     }
+    poll.append(create("div", "post-poll-note", notes.join(" · ")));
     return poll;
 }
 
@@ -912,7 +967,7 @@ function render_post(post, nested = false, in_dialog = false) {
         content.append(render_text(post.content, post));
         card.append(content);
     }
-    const marks = render_mark_authors(post);
+    const marks = ebdi_settings.values.marks ? render_mark_authors(post) : null;
     if (marks) {
         card.append(marks);
     }
@@ -1589,7 +1644,9 @@ async function load_page() {
         return;
     }
     // with every kind unchecked nothing can match, no request is made
-    if (!["text", "photo", "video", "audio"].some((kind) => state[kind])) {
+    if (
+        !["text", "photo", "video", "audio", "poll"].some((kind) => state[kind])
+    ) {
         has_more = false;
         show_empty("Не выбран ни один тип");
         return;
@@ -1625,7 +1682,10 @@ async function load_page() {
         }
         const list = get_el("feed");
         for (const item of items) {
-            list.append(FEED.render(item));
+            const node = FEED.render(item);
+            // kept on the node to draw it anew when the settings change
+            node.feed_item = item;
+            list.append(node);
         }
         offset += items.length;
         has_more = items.length == PAGE_SIZE;
@@ -1935,6 +1995,23 @@ function observe_controls_stick() {
 
     observer.observe(get_el("controls-box"));
 }
+
+// marks, number format and theme colors are drawn into the items
+window.addEventListener("ebdi-settings", (event) => {
+    const redrawn = ["marks", "compact_numbers", "theme", "audio_proxy"];
+    if (redrawn.includes(event.detail.key)) {
+        // the loaded items are drawn anew in place, the scroll position stays
+        stop_playing();
+        for (const node of [...get_el("feed").children]) {
+            if (node.feed_item) {
+                const fresh = FEED.render(node.feed_item);
+                fresh.feed_item = node.feed_item;
+                node.replaceWith(fresh);
+            }
+        }
+        load_count();
+    }
+});
 
 document.addEventListener("DOMContentLoaded", () => {
     read_url_state();
