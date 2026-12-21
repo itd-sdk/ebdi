@@ -105,7 +105,9 @@ function update_sort_controls() {
     date_header.textContent = DATE_HEADERS[state.order] ?? "Дата регистрации";
     date_header.parentElement.dataset.order =
         state.order in DATE_HEADERS ? state.order : "created_at";
-    for (const cell of get_el("rows-header").querySelectorAll(".row-right > div")) {
+    for (const cell of get_el("rows-header").querySelectorAll(
+        ".row-right > div",
+    )) {
         cell.classList.toggle("sort-active", cell.dataset.order == state.order);
     }
     // narrow screens keep the sorted column and hide the rest first
@@ -733,14 +735,20 @@ function registration_month(value) {
         [year, month] = [date.getUTCFullYear(), date.getUTCMonth()];
     } else {
         // the same placeholder stored as the server's local time
-        const match = /^(\d{4})-(\d{2})-01T12:00:00(\.0+)?([+-]|Z|$)/.exec(value);
+        const match = /^(\d{4})-(\d{2})-01T12:00:00(\.0+)?([+-]|Z|$)/.exec(
+            value,
+        );
         if (!match) {
             return null;
         }
         [year, month] = [Number(match[1]), Number(match[2]) - 1];
     }
     return new Date(Date.UTC(year, month, 15))
-        .toLocaleString("ru-RU", { year: "numeric", month: "long", timeZone: "UTC" })
+        .toLocaleString("ru-RU", {
+            year: "numeric",
+            month: "long",
+            timeZone: "UTC",
+        })
         .replace(" г.", "");
 }
 
@@ -1001,7 +1009,12 @@ const HISTORY_SERIES = [
         color: "#ed6a2d",
         hidden: false,
     },
-    { field: "following", label: "Подписки", color: "--text-warm", hidden: true },
+    {
+        field: "following",
+        label: "Подписки",
+        color: "--text-warm",
+        hidden: true,
+    },
     { field: "posts", label: "Посты", color: "#88B369", hidden: true },
 ];
 let chart_scripts = null;
@@ -1748,7 +1761,9 @@ function observe_controls_stick() {
 
 // numbers, borders and the chart colors are drawn into the rows and the dialog
 window.addEventListener("ebdi-settings", (event) => {
-    if (["compact_numbers", "user_styles", "theme"].includes(event.detail.key)) {
+    if (
+        ["compact_numbers", "user_styles", "theme"].includes(event.detail.key)
+    ) {
         // the loaded rows are drawn anew in place, the scroll position stays
         for (const user of users_by_id.values()) {
             update_row(user);

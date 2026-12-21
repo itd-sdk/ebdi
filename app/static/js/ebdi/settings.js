@@ -1,5 +1,4 @@
-// interface settings of the ebdi pages, kept in this browser; loaded in the
-// head so the theme is set before the page is drawn
+// interface settings of the ebdi pages, kept in this browser; loaded in the head so the theme is set before the page is drawn
 const ebdi_settings = (() => {
     const KEY = "ebdi-settings";
     const DEFAULTS = {
@@ -12,7 +11,10 @@ const ebdi_settings = (() => {
     };
     let values = { ...DEFAULTS };
     try {
-        values = { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) || "{}") };
+        values = {
+            ...DEFAULTS,
+            ...JSON.parse(localStorage.getItem(KEY) || "{}"),
+        };
     } catch (error) {
         console.warn("settings are not readable", error);
     }
@@ -65,7 +67,11 @@ const ebdi_settings = (() => {
         };
         button.addEventListener("click", () => toggle(panel.hidden));
         document.addEventListener("click", (event) => {
-            if (!panel.hidden && !panel.contains(event.target) && !button.contains(event.target)) {
+            if (
+                !panel.hidden &&
+                !panel.contains(event.target) &&
+                !button.contains(event.target)
+            ) {
                 toggle(false);
             }
         });

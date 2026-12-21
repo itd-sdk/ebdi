@@ -799,9 +799,12 @@ function render_poll(post) {
     poll.append(create("div", "post-poll-question", post.poll_question));
     const options = post.poll_options || [];
     // votes are null for posts scraped before they were collected
-    const votes = post.poll_votes?.length == options.length ? post.poll_votes : null;
+    const votes =
+        post.poll_votes?.length == options.length ? post.poll_votes : null;
     // percents are of voters, so in multiple choice they add up to over 100
-    const voters = votes ? post.poll_total_votes || votes.reduce((a, b) => a + b, 0) : 0;
+    const voters = votes
+        ? post.poll_total_votes || votes.reduce((a, b) => a + b, 0)
+        : 0;
     const leader = votes ? Math.max(...votes) : 0;
     options.forEach((text, index) => {
         const option = create("div", "post-poll-option");
@@ -809,7 +812,10 @@ function render_poll(post) {
         if (votes) {
             const count = votes[index];
             const percent = voters ? Math.round((count / voters) * 100) : 0;
-            option.style.setProperty("--share", `${voters ? (count / voters) * 100 : 0}%`);
+            option.style.setProperty(
+                "--share",
+                `${voters ? (count / voters) * 100 : 0}%`,
+            );
             option.classList.toggle("leader", count > 0 && count == leader);
             const result = create("span", "post-poll-option-result");
             result.append(
@@ -823,7 +829,9 @@ function render_poll(post) {
     });
     const notes = [];
     if (votes) {
-        notes.push(`${format_number(voters)} ${plural(voters, "проголосовал", "проголосовали", "проголосовали")}`);
+        notes.push(
+            `${format_number(voters)} ${plural(voters, "проголосовал", "проголосовали", "проголосовали")}`,
+        );
     } else {
         notes.push("Голоса появятся после следующего обновления поста");
     }
@@ -1636,7 +1644,9 @@ async function load_page() {
         return;
     }
     // with every kind unchecked nothing can match, no request is made
-    if (!["text", "photo", "video", "audio", "poll"].some((kind) => state[kind])) {
+    if (
+        !["text", "photo", "video", "audio", "poll"].some((kind) => state[kind])
+    ) {
         has_more = false;
         show_empty("Не выбран ни один тип");
         return;
