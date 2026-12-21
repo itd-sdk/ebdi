@@ -24,6 +24,7 @@ from app.logger import format_request, get_logger, setup_logging
 from app.routers import router
 from app.services.db import create_db
 from app.services.github_service import get_analogs, get_projects
+from app.services.graph import warm_cache
 from app.services.limiter import set_limiter
 from app.services.templates import get_templates
 
@@ -33,6 +34,8 @@ BASE_DIR = Path(__file__).resolve().parent / "app"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     l.info("start server")
+    # the graph page reads a cached file, build it before the first visitor asks
+    warm_cache()
     yield
     l.info("stop server")
 

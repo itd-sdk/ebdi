@@ -65,8 +65,57 @@ function escape_html(value) {
 
 // the layout already fills most of the space (it can't grow past gpu texture
 // limits), so gaps between users come from smaller points, not stronger repulsion
+function plural(count, one, few, many) {
+    const tens = count % 100;
+    const units = count % 10;
+    if (tens >= 11 && tens <= 14) {
+        return many;
+    }
+    return units == 1 ? one : units >= 2 && units <= 4 ? few : many;
+}
+
 function point_size(followers) {
     return Math.max(2, Math.min(8, 2 + Math.log10(1 + followers) * 1.3));
+}
+
+// binary graph from /api/ebdi/users/graph, the layout is described in services/graph.py
+function decode_graph(buffer) {
+    const view = new DataView(buffer);
+    const magic = new TextDecoder().decode(new Uint8Array(buffer, 0, 4));
+    if (magic != "EBDG" || view.getUint32(4, true) != 1) {
+        throw new Error("unknown graph format");
+    }
+    const count = view.getUint32(8, true);
+    const edge_count = view.getUint32(12, true);
+    const strings_length = view.getUint32(16, true);
+    let offset = 20;
+    function take(Type, length) {
+        const values = new Type(buffer, offset, length);
+        offset += length * Type.BYTES_PER_ELEMENT;
+        return values;
+    }
+    const ids = take(Int32Array, count);
+    const followers = take(Int32Array, count);
+    const following = take(Int32Array, count);
+    const edges = take(Uint32Array, edge_count * 2);
+    const verified = take(Uint8Array, count);
+    const records = new TextDecoder()
+        .decode(take(Uint8Array, strings_length))
+        .split("\x1e");
+    const nodes = new Array(count);
+    for (let i = 0; i < count; i++) {
+        const [username, display_name, avatar] = records[i].split("\x1f");
+        nodes[i] = {
+            id: ids[i],
+            username,
+            display_name,
+            avatar,
+            followers: followers[i],
+            following: following[i],
+            verified: verified[i] == 1,
+        };
+    }
+    return { nodes, edges };
 }
 
 (async () => {
@@ -90,12 +139,29 @@ function point_size(followers) {
     loading_text.textContent = "Загрузка данных...";
     progress.style.width = "10%";
 
-    const res = await fetch("/api/ebdi/users/graph");
+    // ?user=<username> opens the users around them, ?all=1 the whole graph
+    const params = new URLSearchParams(location.search);
+    const focus_user = params.get("user");
+    const around = focus_user !== null && params.get("all") === null;
+
+    function show_whole_graph() {
+        location.search = new URLSearchParams({ user: focus_user, all: 1 }).toString();
+    }
+
+    const res = await fetch(
+        "/api/ebdi/users/graph" +
+            (around ? "?" + new URLSearchParams({ user: focus_user }) : ""),
+    );
+    if (around && res.status == 404) {
+        // the user has no follows, the whole graph still has the search
+        show_whole_graph();
+        return;
+    }
     if (!res.ok) {
         alert("Ошибка при получении пользователей");
         return;
     }
-    const data = await res.json();
+    const data = decode_graph(await res.arrayBuffer());
 
     nodes = data.nodes;
     index_by_id = new Map(nodes.map((node, i) => [node.id, i]));
@@ -103,31 +169,25 @@ function point_size(followers) {
     loading_text.textContent = "Построение графа...";
     progress.style.width = "20%";
 
+    // a neighbourhood has a few thousand users, a smaller space keeps them readable
+    const space_size = around ? 2048 : SPACE_SIZE;
     const positions = new Float32Array(nodes.length * 2);
     const colors = new Float32Array(nodes.length * 4);
     const sizes = new Float32Array(nodes.length);
     for (let i = 0; i < nodes.length; i++) {
-        positions[i * 2] = Math.random() * SPACE_SIZE;
-        positions[i * 2 + 1] = Math.random() * SPACE_SIZE;
+        positions[i * 2] = Math.random() * space_size;
+        positions[i * 2 + 1] = Math.random() * space_size;
         colors.set(nodes[i].verified ? COLOR_VERIFIED : COLOR_DEFAULT, i * 4);
         sizes[i] = point_size(nodes[i].followers || 0);
     }
 
     // link indices per point, so a selection highlights only its own edges
     point_links = nodes.map(() => []);
-    const links = new Float32Array(data.edges.length * 2);
-    let link_count = 0;
-    for (const edge of data.edges) {
-        const source = index_by_id.get(edge.source);
-        const target = index_by_id.get(edge.target);
-        if (source === undefined || target === undefined) {
-            continue;
-        }
-        links[link_count * 2] = source;
-        links[link_count * 2 + 1] = target;
-        point_links[source].push(link_count);
-        point_links[target].push(link_count);
-        link_count++;
+    const links = Float32Array.from(data.edges);
+    const link_count = data.edges.length / 2;
+    for (let link = 0; link < link_count; link++) {
+        point_links[data.edges[link * 2]].push(link);
+        point_links[data.edges[link * 2 + 1]].push(link);
     }
 
     // breadth-first walk from the point, one depth level at a time;
@@ -251,6 +311,15 @@ function point_size(followers) {
 
     get_el("graph-stats").textContent =
         `${nodes.length} узлов | ${link_count} связей`;
+    if (around) {
+        const depth = Number(res.headers.get("X-Graph-Depth") || 0);
+        const limited = res.headers.get("X-Graph-Limited") == "1";
+        get_el("graph-scope-text").textContent =
+            `Окружение @${focus_user}: ${depth} ${plural(depth, "колено", "колена", "колен")}` +
+            (limited ? ", самые популярные" : "");
+        get_el("graph-scope").hidden = false;
+        get_el("graph-load-all").addEventListener("click", show_whole_graph);
+    }
 
     function position_tooltip(client_x, client_y) {
         const rect = container.getBoundingClientRect();
@@ -336,8 +405,8 @@ function point_size(followers) {
         }
     }
 
-    // ?user=<username> from the user dialog: select that user once the layout settles
-    let focus_username = new URLSearchParams(location.search).get("user");
+    // the user from the dialog is selected once the layout settles
+    let focus_username = focus_user;
 
     function focus_requested_user() {
         if (!focus_username) {
@@ -350,9 +419,16 @@ function point_size(followers) {
             return;
         }
         select_point(index);
-        // the initial fit view would zoom back out, wait until it is done
+        // the initial fit view would undo the zoom, wait until it is done
         const wait = Math.max(0, FIT_VIEW_DELAY + 100 - (performance.now() - created_at));
-        setTimeout(() => graph.zoomToPointByIndex(index, 500, 4, false), wait);
+        setTimeout(() => {
+            if (around) {
+                // the neighbourhood shrinks while it settles, frame all of it again
+                graph.fitView(500, 0.15);
+            } else {
+                graph.zoomToPointByIndex(index, 500, 4, false);
+            }
+        }, wait);
     }
 
     function on_end() {
@@ -381,7 +457,7 @@ function point_size(followers) {
 
     const created_at = performance.now();
     graph = new Graph(container, {
-        spaceSize: SPACE_SIZE,
+        spaceSize: space_size,
         backgroundColor: "#1e1c1a",
         pointDefaultColor: "#4a4744",
         pointGreyoutColor: "#2a2724",
@@ -394,7 +470,8 @@ function point_size(followers) {
         simulationLinkSpring: 0.03,
         simulationLinkDistance: 80,
         simulationFriction: 0.9,
-        simulationDecay: 1000,
+        // a neighbourhood is small, it settles in fewer ticks
+        simulationDecay: around ? 400 : 1000,
         // pushes overlapping points apart, with a small gap between their edges
         simulationCollision: 1,
         simulationCollisionPadding: 1,
@@ -535,11 +612,4 @@ function point_size(followers) {
             search_results.hidden = true;
         }
     });
-    const degrees = point_links.map((l) => l.length).sort((a, b) => a - b);
-    console.log(
-        "median",
-        degrees[Math.floor(degrees.length / 2)],
-        "p95",
-        degrees[Math.floor(degrees.length * 0.95)],
-    );
 })();

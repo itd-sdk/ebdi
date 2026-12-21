@@ -121,6 +121,22 @@
     gap: 5px;
     align-items: center;
 }
+#graph-scope {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 6px 0;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+#graph-scope[hidden] {
+    display: none;
+}
+#graph-load-all {
+    padding: 5px 12px;
+    font-size: 13px;
+}
 #graph-stats {
     font-size: 12px;
     color: var(--text-faint);
