@@ -23,7 +23,11 @@ h2 {
 }
 
 .feedback {
-    background: linear-gradient(to right, color-mix(in srgb, var(--surface) 27%, transparent), color-mix(in srgb, var(--surface) 27%, transparent));
+    background: linear-gradient(
+        to right,
+        color-mix(in srgb, var(--surface) 27%, transparent),
+        color-mix(in srgb, var(--surface) 27%, transparent)
+    );
     background-size: cover;
     border: color-mix(in srgb, var(--text-warm) 73%, transparent) 1px solid;
     padding: 15px;
@@ -685,7 +689,7 @@ emoji-picker {
 
 /* rounded corners, a setting */
 html[data-rounded] {
-    --radius: 5px;
+    --radius: 8px;
 }
 
 html[data-rounded]
@@ -741,12 +745,15 @@ html[data-rounded] :is(.tab, .chart-tab, .history-range-tab) {
     border-radius: var(--radius) var(--radius) 0 0;
 }
 
-html[data-rounded] :is(input[type="checkbox"], input[type="radio"]) {
-    border-radius: 3px;
+html[data-rounded] :is(input[type="checkbox"]) {
+    border-radius: 4px;
+}
+html[data-rounded] :is(input[type="radio"]) {
+    border-radius: 16px;
 }
 
 html[data-rounded] input[type="radio"]::before {
-    border-radius: 2px;
+    border-radius: 16px;
 }
 
 /* white icons would vanish on the light background */
