@@ -3,11 +3,11 @@ const ebdi_settings = (() => {
     const KEY = "ebdi-settings";
     const DEFAULTS = {
         theme: "dark",
-        rounded: false,
+        rounded: true,
         marks: true,
         user_styles: true,
         compact_numbers: false,
-        audio_proxy: true,
+        audio_proxy: false,
     };
     let values = { ...DEFAULTS };
     try {
