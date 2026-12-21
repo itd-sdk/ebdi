@@ -19,6 +19,7 @@ const LINK_BUDGET = 1500;
 const HUB_DEGREE = 50;
 // layout is settled enough below this alpha, further ticks only burn the gpu
 const STOP_ALPHA = 0.1;
+const FIT_VIEW_DELAY = 1500;
 
 function get_el(id) {
     return document.getElementById(id);
@@ -335,8 +336,28 @@ function point_size(followers) {
         }
     }
 
+    // ?user=<username> from the user dialog: select that user once the layout settles
+    let focus_username = new URLSearchParams(location.search).get("user");
+
+    function focus_requested_user() {
+        if (!focus_username) {
+            return;
+        }
+        const name = focus_username.toLowerCase();
+        focus_username = null;
+        const index = nodes.findIndex((node) => node.username?.toLowerCase() == name);
+        if (index == -1) {
+            return;
+        }
+        select_point(index);
+        // the initial fit view would zoom back out, wait until it is done
+        const wait = Math.max(0, FIT_VIEW_DELAY + 100 - (performance.now() - created_at));
+        setTimeout(() => graph.zoomToPointByIndex(index, 500, 4, false), wait);
+    }
+
     function on_end() {
         hide_loading();
+        focus_requested_user();
     }
 
     let clamping_zoom = false;
@@ -358,6 +379,7 @@ function point_size(followers) {
         });
     }
 
+    const created_at = performance.now();
     graph = new Graph(container, {
         spaceSize: SPACE_SIZE,
         backgroundColor: "#1e1c1a",
@@ -377,7 +399,7 @@ function point_size(followers) {
         simulationCollision: 1,
         simulationCollisionPadding: 1,
         fitViewOnInit: true,
-        fitViewDelay: 1500,
+        fitViewDelay: FIT_VIEW_DELAY,
         fitViewPadding: 0.2,
         scalePointsOnZoom: true,
         enableDrag: false,
