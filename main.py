@@ -25,6 +25,8 @@ from app.routers import router
 from app.services.db import create_db
 from app.services.github_service import get_analogs, get_projects
 from app.services.limiter import set_limiter
+from app.services.polls import start_worker as start_poll_worker
+from app.services.polls import stop_worker as stop_poll_worker
 from app.services.templates import get_templates
 
 BASE_DIR = Path(__file__).resolve().parent / "app"
@@ -33,7 +35,10 @@ BASE_DIR = Path(__file__).resolve().parent / "app"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     l.info("start server")
+    # reads poll votes with the site account, apart from the scraper clients
+    start_poll_worker()
     yield
+    stop_poll_worker.set()
     l.info("stop server")
 
 

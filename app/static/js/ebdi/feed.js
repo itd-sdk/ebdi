@@ -827,12 +827,14 @@ function render_poll(post) {
         }
         poll.append(option);
     });
-    // ИТД shows the votes only to an account that voted, the scraper does not vote
+    // the site reads the votes in its own queue, a new poll waits for its turn
     const notes = [];
     if (votes) {
         notes.push(
             `${format_number(voters)} ${plural(voters, "проголосовал", "проголосовали", "проголосовали")}`,
         );
+    } else {
+        notes.push("Голоса пока не доступны");
     }
     if (post.poll_multiple) {
         notes.push("можно выбрать несколько");
