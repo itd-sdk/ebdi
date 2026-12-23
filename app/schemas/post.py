@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import ARRAY, Index, Integer, Text, func, true
+from sqlalchemy import ARRAY, Index, Integer, Text, func, text, true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -23,6 +23,11 @@ class Post(Base):
         ),
         # the first trace of a user, for approximate registration days
         Index("ix_posts_author_id_created_at", "author_id", "created_at"),
+        Index(
+            "ix_posts_poll_updated_at",
+            "poll_updated_at",
+            postgresql_where=text("poll_question is not null"),
+        ),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
@@ -48,9 +53,11 @@ class Post(Base):
     poll_question: Mapped[str | None] = mapped_column(Text)
     poll_options: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
     poll_multiple: Mapped[bool | None]
-    # votes of each option in the order of poll_options, None until scraped
+    # votes of each option in the order of poll_options, without the site
+    # account's own vote; None until the site read them (services/polls.py)
     poll_votes: Mapped[list[int] | None] = mapped_column(ARRAY(Integer))
     poll_total_votes: Mapped[int | None]  # voters, below the sum in multiple choice
+    poll_updated_at: Mapped[datetime | None]  # the poll votes queue order
     dominant: Mapped[str | None]  # dominant emoji
     original_post_id: Mapped[UUID | None] = mapped_column(
         index=True

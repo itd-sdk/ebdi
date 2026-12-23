@@ -100,7 +100,7 @@ class PostBody(BaseModel):
     poll_question: str | None = None
     poll_options: list[str] | None = None
     poll_multiple: bool | None = None
-    poll_votes: list[int] | None = None  # None: older client, stored votes are kept
+    poll_votes: list[int] | None = None  # ignored, the site reads the votes itself
     poll_total_votes: int | None = None
     dominant: str | None = None
     original_post_id: UUID | None = None
