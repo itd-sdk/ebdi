@@ -62,7 +62,7 @@ POSTS_INTERVALS = {
     "this_month": timedelta(days=14)
 }
 POSTS_INTERVAL_DEFAULT = timedelta(days=7)
-# how often each task type is given out relative to the others, 0 turns it off;
+# the share of the clients' time each task type gets, 0 turns it off;
 # set from the admin panel and kept in a file across restarts
 # posts are split in the first pass over a user and the rechecks of known ones
 DEFAULT_TASK_WEIGHTS = {"update": 10, "posts_new": 10, "posts_recheck": 3, "create": 0}
@@ -232,11 +232,14 @@ def refresh_interval():
     )
 
 
-def update_task(db: Session, app: App) -> Task | None:
+def update_task(db: Session, app: App, ahead: bool = False) -> Task | None:
+    """Users due for an update; ahead: the stalest ones even if not due yet"""
     priority = func.extract("epoch", func.now() - User.updated_at) / refresh_interval()
+    query = db.query(User)
+    if not ahead:
+        query = query.where(priority >= 0.8)
     targets = (
-        db.query(User)
-        .where(priority >= 0.8)
+        query
         .where(User.id.not_in(get_targets()))
         .where(User.followers_count >= 1)
         .order_by(desc(priority))
@@ -268,8 +271,9 @@ def posts_new_task(db: Session, app: App) -> Task | None:
     return Task(app.name, TaskType.posts, [target], full=target.posts_recheck)
 
 
-def posts_recheck_task(db: Session, app: App) -> Task | None:
-    """Recent posts of a known user, the most overdue one first"""
+def posts_recheck_task(db: Session, app: App, ahead: bool = False) -> Task | None:
+    """Recent posts of a known user, the most overdue one first;
+    ahead: also a user whose recheck is not due yet"""
     interval = case(
         *[
             (User.last_seen == value, int(interval.total_seconds()))
@@ -278,14 +282,16 @@ def posts_recheck_task(db: Session, app: App) -> Task | None:
         else_=int(POSTS_INTERVAL_DEFAULT.total_seconds())
     )
     overdue = func.extract("epoch", func.now() - User.posts_updated_at) / interval
+    query = db.query(User)
+    if not ahead:
+        query = query.where(overdue >= 1)
     target = (
-        db.query(User)
+        query
         .where(User.exists.is_(True))
         .where(User.posts_count > 0)
         # long inactive users are fetched once and not rechecked
         .where(User.last_seen.is_distinct_from("long_ago"))
         .where(User.posts_updated_at.is_not(None))
-        .where(overdue >= 1)
         .where(User.id.not_in(get_targets()))
         .order_by(desc(overdue))
         .first()
@@ -309,21 +315,43 @@ TASK_BUILDERS = {
 }
 
 
+# kinds that can work ahead of schedule when nothing is due
+AHEAD_BUILDERS = {"update": update_task, "posts_recheck": posts_recheck_task}
+
+
 def new_task(db: Session, app: App) -> Task | None:
     manual = take_manual_task(db, app)
     if manual is not None:
         return manual
 
-    # a type is drawn by its weight, a type without work passes the turn on
+    # the weights are shares of the clients' time: a kind is drawn by its weight,
+    # and only the drawn create searches for new users, it is never a fallback
     weights = get_task_weights()
     kinds = [kind for kind in TASK_BUILDERS if weights[kind] > 0]
-    while kinds:
-        kind = choices(kinds, [weights[k] for k in kinds])[0]
+    if not kinds:
+        return None
+    kind = choices(kinds, [weights[k] for k in kinds])[0]
+    if kind == "create":
+        return create_task(db, app)
+
+    # the drawn kind first, then the other ones by their weights
+    order = [kind]
+    rest = [k for k in kinds if k not in (kind, "create")]
+    while rest:
+        order.append(choices(rest, [weights[k] for k in rest])[0])
+        rest.remove(order[-1])
+    for kind in order:
         task = TASK_BUILDERS[kind](db, app)
         if task is not None:
             return task
-        kinds.remove(kind)
-    return None
+    # nothing is due: update users and recheck posts before their time
+    for kind in order:
+        if kind in AHEAD_BUILDERS:
+            task = AHEAD_BUILDERS[kind](db, app, ahead=True)
+            if task is not None:
+                return task
+    # an empty database has nothing to update yet
+    return create_task(db, app) if "create" in kinds else None
 
 
 def task_response(db: Session, task: Task) -> BaseModel:
