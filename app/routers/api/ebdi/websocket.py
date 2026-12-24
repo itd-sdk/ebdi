@@ -123,6 +123,7 @@ class Task:
     renew_found_at: bool = False
     manual: bool = False  # sent from the admin panel
     done: int = 0  # handled targets, created users or saved posts
+    found: set[UUID] = field(default_factory=set)  # create: users the search returned
     # plain copies for the admin panel, it must not touch the connection's session
     usernames: list[str] = field(default_factory=list)
     target_posts: int = 0
@@ -193,6 +194,44 @@ def increment_prefix(prefix: str) -> str:
         chars[i] = ALPHABET[0]
     # wrapped around, start the cycle over
     return ALPHABET[0] * len(prefix)
+
+
+def search_limit() -> int:
+    # users a search returns at most, a full page means some were cut off
+    return int(getenv("EBDI_SEARCH_LIMIT", "20"))
+
+
+MAX_PREFIX = 8  # a search that is still full this deep is not split further
+
+
+def locked_settings(db: Session):
+    settings = get_settings(db)
+    # several connections take and push prefixes at once
+    db.refresh(settings, with_for_update=True)
+    return settings
+
+
+def finish_create_task(db: Session, task: Task) -> None:
+    """Queue the longer prefixes when the search hit the result limit"""
+    if task.manual or task.prefix is None:
+        return
+    if len(task.found) < search_limit() or len(task.prefix) >= MAX_PREFIX:
+        return
+    settings = locked_settings(db)
+    # reversed so that the children are taken in the alphabet order
+    children = [task.prefix + char for char in reversed(ALPHABET)]
+    settings.search_queue = settings.search_queue + children
+    db.commit()
+    l.debug("search %r is full, %s longer prefixes queued", task.prefix, len(children))
+
+
+def requeue_create_task(db: Session, task: Task) -> None:
+    """A search the client dropped is given out again"""
+    if task.manual or task.prefix is None:
+        return
+    settings = locked_settings(db)
+    settings.search_queue = settings.search_queue + [task.prefix]
+    db.commit()
 
 
 def refresh_interval():
@@ -300,9 +339,13 @@ def posts_recheck_task(db: Session, app: App, ahead: bool = False) -> Task | Non
 
 
 def create_task(db: Session, app: App) -> Task | None:
-    settings = get_settings(db)
-    prefix = settings.search_cursor
-    settings.search_cursor = increment_prefix(prefix)
+    settings = locked_settings(db)
+    if settings.search_queue:
+        prefix = settings.search_queue[-1]
+        settings.search_queue = settings.search_queue[:-1]
+    else:
+        prefix = settings.search_cursor
+        settings.search_cursor = increment_prefix(prefix)
     db.commit()
     return Task(app.name, TaskType.create, prefix=prefix)
 
@@ -467,6 +510,8 @@ async def disconnect(name: str) -> None:
 async def handle_task(connection: Connection, request: TaskRequest):
     if connection.task is not None and connection.task in tasks:
         tasks.remove(connection.task)
+    if connection.task is not None and connection.task.type == TaskType.create:
+        finish_create_task(connection.db, connection.task)
 
     connection.task = new_task(connection.db, connection.app)
     if connection.task is None:
@@ -541,6 +586,9 @@ async def handle_create(conn: Connection, request: CreateRequest):
 
 
 async def handle_known(conn: Connection, request: KnownRequest):
+    if conn.task is not None and conn.task.type == TaskType.create:
+        # the client checks what its search found, that tells if it was cut off
+        conn.task.found.update(request.target_ids)
     known = [
         u.user_id
         for u in conn.db.query(User.user_id).where(User.user_id.in_(request.target_ids))
@@ -749,5 +797,11 @@ async def api_websocket_ebdi(
     finally:
         if conn.task is not None and conn.task in tasks:
             tasks.remove(conn.task)
+        if conn.task is not None and conn.task.type == TaskType.create:
+            try:
+                conn.db.rollback()
+                requeue_create_task(conn.db, conn.task)
+            except Exception as error:
+                l.warning("(%s) search %r lost: %r", name, conn.task.prefix, error)
         if connections.get(name) is conn:
             del connections[name]
