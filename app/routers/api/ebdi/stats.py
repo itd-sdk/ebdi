@@ -1,16 +1,22 @@
 from datetime import datetime, timedelta
+from os import getenv
+from pathlib import Path
+from threading import Event, Thread
+from time import perf_counter
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import and_, case, desc, extract, func, literal, not_, text
 from sqlalchemy.dialects import postgresql
 
 from app.schemas import Comment, Post, User
-from app.services.db import Session, get_db
+from app.logger import get_logger
+from app.services.db import Session, new_session
 from app.services.limiter import get_limiter
 
 router = APIRouter(prefix="/stats")
+l = get_logger("stats")
 
 # log-scale buckets, upper bound is exclusive
 FOLLOWER_BUCKETS = [0, 1, 2, 5, 10, 50, 100, 500, 1000, 5000]
@@ -85,7 +91,8 @@ class Total(BaseModel):
 # falls in the same month, like services/registration.py does for one profile
 REGISTRATIONS = text(
     """
-    with u as (
+    with u as materialized (
+        -- materialized: inlined, the trace subqueries would run once per use
         select created_at, date_trunc('month', created_at) as month,
             case when {imprecise} then least(
                 found_at,
@@ -368,23 +375,75 @@ class StatsResponse(BaseModel):
     post_captures: list[ClanCount]  # posts each clan holds as the dominant one
 
 
+def compute_stats(db: Session) -> StatsResponse:
+    return StatsResponse(
+        total=get_total(db),
+        registrations=get_registrations(db),
+        followers_distribution=get_followers_distribution(db),
+        clans_over_time=get_clans_over_time(db),
+        last_seen=get_last_seen(db),
+        posts_total=get_running_total(db, Post.created_at),
+        posts_per_day=get_per_day(db, Post.created_at),
+        comments_total=get_running_total(db, Comment.created_at),
+        comments_per_day=get_per_day(db, Comment.created_at),
+        words_posts=get_top_words(db, "posts"),
+        words_comments=get_top_words(db, "comments"),
+        post_captures=get_post_captures(db)
+    )
+
+
+# the stats take minutes on a big database: a background thread counts them and
+# keeps the result in a file, a request only reads what is ready
+def cache_file() -> Path:
+    return Path(getenv("EBDI_STATS_CACHE", "cache/stats.json"))
+
+
+def refresh_interval() -> timedelta:
+    return timedelta(hours=float(getenv("EBDI_STATS_HOURS", "24")))
+
+
+cached_stats: bytes | None = None
+stop_worker = Event()
+
+
+def refresh_stats() -> None:
+    global cached_stats
+    started = perf_counter()
+    with new_session() as db:
+        data = compute_stats(db).model_dump_json().encode()
+    path = cache_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(".tmp")
+    temp.write_bytes(data)
+    temp.replace(path)
+    cached_stats = data
+    l.info("stats refreshed in %.1f s", perf_counter() - started)
+
+
+def run_worker() -> None:
+    global cached_stats
+    path = cache_file()
+    wait = 0.0
+    if path.exists():
+        cached_stats = path.read_bytes()
+        age = datetime.now() - datetime.fromtimestamp(path.stat().st_mtime)
+        wait = max(0.0, (refresh_interval() - age).total_seconds())
+    while not stop_worker.wait(wait):
+        try:
+            refresh_stats()
+            wait = refresh_interval().total_seconds()
+        except Exception as error:
+            l.warning("stats refresh failed: %r", error)
+            wait = 600
+
+
+def start_worker() -> None:
+    Thread(target=run_worker, name="stats", daemon=True).start()
+
+
 @router.get("/", response_model=StatsResponse)
 @get_limiter().limit("10/minute")
-def api_get_ebdi_stats(request: Request, db: Session = Depends(get_db)):
-    if datetime.now() - request.app.state.stats_updated_at > timedelta(hours=6):
-        request.app.state.stats = StatsResponse(
-            total=get_total(db),
-            registrations=get_registrations(db),
-            followers_distribution=get_followers_distribution(db),
-            clans_over_time=get_clans_over_time(db),
-            last_seen=get_last_seen(db),
-            posts_total=get_running_total(db, Post.created_at),
-            posts_per_day=get_per_day(db, Post.created_at),
-            comments_total=get_running_total(db, Comment.created_at),
-            comments_per_day=get_per_day(db, Comment.created_at),
-            words_posts=get_top_words(db, "posts"),
-            words_comments=get_top_words(db, "comments"),
-            post_captures=get_post_captures(db)
-        ).model_dump_json()
-        request.app.state.stats_updated_at = datetime.now()
-    return Response(content=request.app.state.stats, media_type="application/json")
+def api_get_ebdi_stats(request: Request):
+    if cached_stats is None:
+        raise HTTPException(503, "stats are being counted", {"Retry-After": "120"})
+    return Response(content=cached_stats, media_type="application/json")

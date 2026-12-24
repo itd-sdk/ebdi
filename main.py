@@ -37,8 +37,10 @@ async def lifespan(app: FastAPI):
     l.info("start server")
     # reads poll votes with the site account, apart from the scraper clients
     start_poll_worker()
+    start_stats_worker()
     yield
     stop_poll_worker.set()
+    stop_stats_worker.set()
     l.info("stop server")
 
 
@@ -57,8 +59,6 @@ l = get_logger()
 app.state.projects = get_projects()
 app.state.analogs = get_analogs()
 # app.state.graph_updated_at = datetime.min
-app.state.stats = {}
-app.state.stats_updated_at = datetime.min
 app.state.users_count_updated_at = datetime.min
 app.state.is_loginning = False
 app.state.limiter = limiter
@@ -66,6 +66,8 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)  # ty
 app.add_middleware(SlowAPIMiddleware)
 
 from app.routers.api import router as api_router  # noqa
+from app.routers.api.ebdi.stats import start_worker as start_stats_worker  # noqa
+from app.routers.api.ebdi.stats import stop_worker as stop_stats_worker  # noqa
 
 
 @app.exception_handler(404)

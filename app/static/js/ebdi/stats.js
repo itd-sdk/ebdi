@@ -586,6 +586,11 @@ async function load_stats() {
     get_el("list-error").hidden = true;
     try {
         const res = await fetch("/api/ebdi/stats/");
+        if (res.status === 503) {
+            // the server counts the stats after a start, it takes a few minutes
+            show_error("Статистика ещё считается, загляните через пару минут");
+            return;
+        }
         if (!res.ok) {
             show_error(`Ошибка получения статистики: ${res.status}`);
             return;
