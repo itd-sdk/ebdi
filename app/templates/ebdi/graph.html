@@ -30,6 +30,37 @@
     </div>
     <a id="graph-logo" href="/ebdi"><img src="/static/images/ebdi.png" alt="logo"></a>
 
+    <aside id="graph-panel" hidden>
+        <div id="panel-actions">
+            <a class="panel-action" id="panel-posts" title="Посты" aria-label="Посты" target="_blank">
+                <img src="/static/icons/comment.svg">
+            </a>
+            <button class="panel-action" id="panel-close" title="Закрыть" aria-label="Закрыть">
+                <img src="/static/icons/close.svg">
+            </button>
+        </div>
+        <div id="panel-scroll">
+            <div id="panel-banner"></div>
+            <div id="panel-identity">
+                <div id="panel-avatar"></div>
+                <div id="panel-names">
+                    <a id="panel-display-name" target="_blank"></a>
+                    <div id="panel-username"></div>
+                </div>
+            </div>
+            <div id="panel-badges" hidden></div>
+            <div id="panel-bio" hidden></div>
+            <div id="panel-counts"></div>
+            <div id="panel-dates"></div>
+            <div id="panel-tabs">
+                <button type="button" class="panel-tab" data-kind="followers">Подписчики <span></span></button>
+                <button type="button" class="panel-tab" data-kind="following">Подписки <span></span></button>
+            </div>
+            <div id="panel-list"></div>
+            <button type="button" id="panel-more" hidden>Показать ещё</button>
+        </div>
+    </aside>
+
     <div id="graph-search" hidden>
         <input id="graph-search-input" type="text" placeholder="Поиск" autocomplete="off">
         <div id="graph-search-results" hidden></div>

@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ARRAY, false, func
+from sqlalchemy import ARRAY, Index, false, func
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -10,6 +10,11 @@ from app.services.db import Base
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        # who follows a user: their id inside the other users' arrays
+        Index("ix_users_following_gin", "following", postgresql_using="gin"),
+        Index("ix_users_followers_gin", "followers", postgresql_using="gin"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
     user_id: Mapped[UUID] = mapped_column(unique=True)

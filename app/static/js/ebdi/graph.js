@@ -74,6 +74,66 @@ function plural(count, one, few, many) {
     return units == 1 ? one : units >= 2 && units <= 4 ? few : many;
 }
 
+function format_count(value) {
+    return window.ebdi_settings?.format_count
+        ? ebdi_settings.format_count(value)
+        : Number(value || 0).toLocaleString("ru-RU");
+}
+
+function create(tag, class_name, text) {
+    const node = document.createElement(tag);
+    if (class_name) {
+        node.className = class_name;
+    }
+    if (text !== undefined) {
+        node.textContent = text;
+    }
+    return node;
+}
+
+function verified_icon() {
+    const icon = create("img");
+    icon.src = "/static/icons/verified.svg";
+    icon.alt = "";
+    return icon;
+}
+
+function long_date(value, options = {}) {
+    return new Date(value)
+        .toLocaleString("ru-RU", { year: "numeric", month: "long", day: "numeric", ...options })
+        .replace(" г.", "");
+}
+
+// ИТД keeps only the month of most registrations: noon of the 1st in UTC, or the
+// same placeholder in the server's local time; see registration_info in users.js
+function registration_text(user) {
+    const date = new Date(user.created_at);
+    const placeholder =
+        (date.getUTCDate() == 1 && date.getUTCHours() == 12 && date.getUTCMinutes() == 0) ||
+        /^\d{4}-\d{2}-01T12:00:00/.test(user.created_at);
+    if (!placeholder) {
+        return { text: long_date(user.created_at) };
+    }
+    const month = long_date(user.created_at, { day: undefined, timeZone: "UTC" });
+    if (!user.registered_approx) {
+        return { text: month, hint: "ИТД показывает только месяц регистрации" };
+    }
+    return {
+        text: "~" + long_date(user.registered_approx + "T00:00:00Z", { timeZone: "UTC" }),
+        hint: `Примерная дата по первому следу, регистрация была в этот день или раньше / ИТД показывает только месяц: ${month}`,
+    };
+}
+
+const LAST_SEEN = {
+    just_now: "~1 день назад",
+    recently: "~1 день назад",
+    minutes: "~1 день назад",
+    hours: "~1 день назад",
+    this_week: "~7 дней назад",
+    this_month: "~30 дней назад",
+    long_ago: "Давно",
+};
+
 function point_size(followers) {
     return Math.max(2, Math.min(8, 2 + Math.log10(1 + followers) * 1.3));
 }
@@ -352,8 +412,216 @@ function decode_graph(buffer) {
         position_tooltip(client_x, client_y);
     }
 
+    // side panel of the selected user: the profile and its follows
+    const panel = get_el("graph-panel");
+    const panel_list = get_el("panel-list");
+    const panel_more = get_el("panel-more");
+    const LIST_PAGE = 50;
+    let panel_kind = "followers";
+    let panel_token = 0;
+    let panel_node = null;
+    let panel_offset = 0;
+
+    function panel_header(node, user) {
+        const banner = get_el("panel-banner");
+        const has_banner = typeof user.banner == "string" && /^https?:\/\//.test(user.banner);
+        banner.style.backgroundImage = has_banner
+            ? `linear-gradient(to bottom, transparent, color-mix(in srgb, var(--bg) 53%, transparent)), url("${encodeURI(user.banner)}")`
+            : "";
+        get_el("panel-avatar").textContent = display_emoji(user.avatar || node.avatar || "?");
+        const name = get_el("panel-display-name");
+        name.replaceChildren(create("span", null, user.display_name ?? node.display_name));
+        if (user.verified ?? node.verified) {
+            name.append(verified_icon());
+        }
+        name.href = user.user_id ? "https://итд.com/@" + user.user_id : "https://итд.com/@" + node.username;
+        get_el("panel-username").textContent = "@" + (user.username ?? node.username);
+        get_el("panel-posts").href = "/ebdi/posts?" + new URLSearchParams({ user: node.username });
+
+        const badges = get_el("panel-badges");
+        badges.replaceChildren();
+        if (user.exists === false) {
+            badges.append(create("div", "panel-deleted", "Удален из ИТД"));
+        }
+        badges.hidden = !badges.children.length;
+        // the top's style marks (ebdi:border:...) are not drawn here
+        const bio = (user.bio || "").replace(/\s*ebdi:(?:border|art):[a-z0-9-]{1,16}/gi, "").trim();
+        get_el("panel-bio").textContent = bio;
+        get_el("panel-bio").hidden = !bio;
+
+        const counts = get_el("panel-counts");
+        counts.replaceChildren();
+        for (const [value, label] of [
+            [user.followers_count ?? node.followers, "подписчиков"],
+            [user.following_count ?? node.following, "подписок"],
+            [user.posts_count, "постов"],
+        ]) {
+            const card = create("div", "panel-count");
+            card.append(create("div", "panel-count-value", value == null ? "…" : format_count(value)));
+            card.append(create("div", "panel-count-label", label));
+            counts.append(card);
+        }
+
+        const dates = get_el("panel-dates");
+        dates.replaceChildren();
+        const entries = [];
+        if (user.created_at) {
+            const { text, hint } = registration_text(user);
+            entries.push(["Регистрация", text, hint]);
+        }
+        if (user.last_seen !== undefined) {
+            entries.push(["Активность", LAST_SEEN[user.last_seen] ?? "Скрыто"]);
+        }
+        if (user.found_at) {
+            entries.push(["В ЕБДИ с", long_date(user.found_at)]);
+        }
+        for (const [label, text, hint] of entries) {
+            const row = create("div", "panel-date");
+            row.append(create("span", "panel-date-label", label));
+            const value = create("span", "panel-date-value", text);
+            if (hint) {
+                value.title = hint;
+            }
+            row.append(value);
+            dates.append(row);
+        }
+    }
+
+    function render_connection(user) {
+        const inside = index_by_id.has(user.id);
+        const row = create("div", "panel-user" + (inside ? "" : " panel-user-outside"));
+        if (!inside) {
+            row.title = "Нет в этом графе, откроется окружение пользователя";
+        }
+        row.append(create("span", "panel-user-avatar", display_emoji(user.avatar || "?")));
+        const names = create("div", "panel-user-names");
+        const name = create("div", "panel-user-name");
+        name.append(create("span", null, user.display_name));
+        if (user.verified) {
+            name.append(verified_icon());
+        }
+        names.append(name, create("div", "panel-user-username", "@" + user.username));
+        row.append(names);
+        row.append(create("span", "panel-user-followers", format_count(user.followers_count)));
+        row.addEventListener("click", () => open_in_graph(user));
+        return row;
+    }
+
+    async function load_connections(token) {
+        panel_more.hidden = true;
+        const loading = create("div", "panel-list-note", "Загрузка...");
+        panel_list.append(loading);
+        const params = new URLSearchParams({ kind: panel_kind, offset: panel_offset, limit: LIST_PAGE });
+        try {
+            const res = await fetch(`/api/ebdi/users/${panel_node.id}/connections?${params}`);
+            if (!res.ok) {
+                throw new Error(`status ${res.status}`);
+            }
+            const data = await res.json();
+            if (token != panel_token) {
+                return;
+            }
+            loading.remove();
+            // the tab counts who is in the database, the cards above keep ИТД's numbers
+            const tab = get_el("panel-tabs").querySelector(`[data-kind="${panel_kind}"] span`);
+            tab.textContent = format_count(data.total);
+            if (!data.total) {
+                panel_list.append(create("div", "panel-list-note", "Никого нет в базе ЕБДИ"));
+                return;
+            }
+            panel_list.append(...data.users.map(render_connection));
+            panel_offset += data.users.length;
+            panel_more.hidden = panel_offset >= data.total;
+            const expected = panel_kind == "followers" ? panel_node.followers : panel_node.following;
+            if (panel_more.hidden && data.total < expected) {
+                panel_list.append(
+                    create("div", "panel-list-note", `Остальных ${format_count(expected - data.total)} нет в базе ЕБДИ`),
+                );
+            }
+        } catch (error) {
+            if (token == panel_token) {
+                loading.textContent = "Не удалось загрузить";
+            }
+            console.warn("connections request failed", error);
+        }
+    }
+
+    function show_connections(kind) {
+        panel_kind = kind;
+        panel_offset = 0;
+        panel_token++;
+        for (const tab of get_el("panel-tabs").children) {
+            tab.classList.toggle("panel-tab-active", tab.dataset.kind == kind);
+        }
+        panel_list.replaceChildren();
+        load_connections(panel_token);
+    }
+
+    async function open_panel(index) {
+        const node = nodes[index];
+        if (panel_node === node) {
+            return;
+        }
+        panel_node = node;
+        panel.hidden = false;
+        for (const span of get_el("panel-tabs").querySelectorAll("span")) {
+            span.textContent = "";
+        }
+        get_el("graph-wrap").classList.add("panel-open");
+        get_el("panel-scroll").scrollTop = 0;
+        // the graph already has the basics, the rest comes from the profile
+        panel_header(node, {});
+        show_connections(panel_kind);
+        try {
+            const res = await fetch(`/api/ebdi/users/${node.id}`);
+            // a tab switch keeps the profile, another selection drops it
+            if (res.ok && panel_node === node) {
+                panel_header(node, await res.json());
+            }
+        } catch (error) {
+            console.warn("user request failed", error);
+        }
+    }
+
+    function close_panel() {
+        panel_node = null;
+        panel_token++;
+        panel.hidden = true;
+        get_el("graph-wrap").classList.remove("panel-open");
+    }
+
+    // a user from the list: selected here, or their own neighbourhood when absent
+    function open_in_graph(user) {
+        const index = index_by_id.get(user.id);
+        if (index === undefined) {
+            location.search = new URLSearchParams({ user: user.username }).toString();
+            return;
+        }
+        focus_point(index);
+    }
+
+    function focus_point(index) {
+        select_point(index);
+        graph.zoomToPointByIndex(index, 500, around ? 2 : 4, false);
+    }
+
+    get_el("panel-close").addEventListener("click", () => select_point(null));
+    panel_more.addEventListener("click", () => load_connections(panel_token));
+    for (const tab of get_el("panel-tabs").children) {
+        tab.addEventListener("click", () => {
+            if (tab.dataset.kind != panel_kind) {
+                show_connections(tab.dataset.kind);
+            }
+        });
+    }
+
     function select_point(index) {
         selected_index = index;
+        if (index === null) {
+            close_panel();
+        } else {
+            open_panel(index);
+        }
         if (index === null) {
             graph.setConfigPartial({
                 highlightedPointIndices: undefined,
@@ -556,9 +824,7 @@ function decode_graph(buffer) {
 
         for (const el of search_results.children) {
             el.addEventListener("click", () => {
-                const index = index_by_id.get(Number(el.dataset.id));
-                select_point(index);
-                graph.zoomToPointByIndex(index, 500, 4, false);
+                focus_point(index_by_id.get(Number(el.dataset.id)));
                 search_input.value = "";
                 search_results.hidden = true;
             });

@@ -3,12 +3,13 @@ from enum import Enum
 from time import time
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response
 from itd import User as ItdUser
 from itd.exceptions import NotFoundError, TargetUserBannedError
 from pydantic import BaseModel
 from sqlalchemy import and_, func, or_
+from sqlalchemy.dialects.postgresql import array
 
 from app.routers.api.ebdi.dates import LocalDatetime
 from app.routers.api.ebdi.protocol import NewUserBody
@@ -162,6 +163,63 @@ def api_get_ebdi_users(
     )
     print(time() - start)
     return res
+
+
+class Connections(Enum):
+    followers = "followers"
+    following = "following"
+
+
+class ConnectionUser(BaseModel):
+    id: int
+    username: str
+    display_name: str
+    avatar: str
+    verified: bool
+    followers_count: int
+
+
+class ConnectionsResponse(BaseModel):
+    total: int
+    users: list[ConnectionUser]
+
+
+@router.get("/{id}/connections", response_model=ConnectionsResponse)
+@get_limiter().limit("60/minute")
+def api_get_ebdi_user_connections(
+    request: Request,
+    id: int,
+    kind: Connections,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    db: Session = Depends(get_db)
+):
+    """Followers or follows, from both sides like the graph edges: a follow is
+    kept in the follower's `following` or in the followed one's `followers`"""
+    user = db.query(User).where(User.id == id).first()
+    if user is None:
+        raise HTTPException(404, "user not found")
+    if kind == Connections.followers:
+        linked = or_(
+            User.user_id.in_(user.followers),
+            User.following.op("@>")(array([user.user_id]))
+        )
+    else:
+        linked = or_(
+            User.user_id.in_(user.following),
+            User.followers.op("@>")(array([user.user_id]))
+        )
+    query = db.query(User).where(linked).where(User.id != user.id)
+    users = (
+        query.order_by(User.followers_count.desc(), User.id)
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    return ConnectionsResponse(
+        total=query.count(),
+        users=[ConnectionUser.model_validate(u, from_attributes=True) for u in users]
+    )
 
 
 @router.get("/{id}/ranks")
@@ -492,3 +550,13 @@ def api_get_users_graph(
         media_type="application/octet-stream",
         headers={"ETag": etag, **GRAPH_HEADERS},
     )
+
+
+# after the fixed paths (/search, /count, /graph), an int id would swallow them
+@router.get("/{id}", response_model=UserResponse)
+@get_limiter().limit("60/minute")
+def api_get_ebdi_user(request: Request, id: int, db: Session = Depends(get_db)):
+    user = db.query(User).where(User.id == id).first()
+    if user is None:
+        raise HTTPException(404, "user not found")
+    return user_responses(db, [user])[0]
