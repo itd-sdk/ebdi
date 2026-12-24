@@ -208,8 +208,7 @@ function bucket_start(date, unit) {
     return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 }
 
-// registrations drop month-only dates except for the monthly view, posts pass "count"
-function rollup(rows, unit, field = unit === "month" ? "count_all" : "count") {
+function rollup(rows, unit, field) {
     const totals = new Map();
     for (const row of rows) {
         if (!row[field]) {
@@ -221,23 +220,43 @@ function rollup(rows, unit, field = unit === "month" ? "count_all" : "count") {
     return [...totals].sort((a, b) => a[0] - b[0]).map(([x, y]) => ({ x, y }));
 }
 
+// ИТД gives only the month for newer accounts: by month every account counts,
+// by day or week those go on the day of their first trace, a later one drops them
+function registration_datasets(unit) {
+    if (unit === "month") {
+        return [
+            {
+                label: "Регистраций",
+                data: rollup(registrations, unit, "count_all"),
+                backgroundColor: ACCENT,
+                pointStyle: "line",
+            },
+        ];
+    }
+    return [
+        {
+            label: "Точная дата",
+            data: rollup(registrations, unit, "count"),
+            backgroundColor: ACCENT,
+            pointStyle: "rect",
+        },
+        {
+            label: "По первому следу",
+            data: rollup(registrations, unit, "count_approx"),
+            backgroundColor: `${ACCENT}73`,
+            pointStyle: "rect",
+        },
+    ];
+}
+
 function render_registrations(unit) {
     registrations_chart?.destroy();
     registrations_chart = new Chart(get_el("chart-registrations"), {
         type: "bar",
-        data: {
-            datasets: [
-                {
-                    label: "Регистраций",
-                    data: rollup(registrations, unit),
-                    backgroundColor: ACCENT,
-                    pointStyle: "line",
-                },
-            ],
-        },
+        data: { datasets: registration_datasets(unit) },
         options: merge_options({
             plugins: {
-                legend: { display: false },
+                legend: { ...base_options.plugins.legend, display: unit !== "month" },
                 tooltip: {
                     ...base_options.plugins.tooltip,
                     callbacks: {
@@ -252,6 +271,7 @@ function render_registrations(unit) {
                 x: {
                     type: "time",
                     time: { unit },
+                    stacked: true,
                     grid: { color: GRID },
                     ticks: {
                         color: TEXT,
@@ -259,7 +279,7 @@ function render_registrations(unit) {
                         autoSkipPadding: 20,
                     },
                 },
-                y: base_options.scales.y,
+                y: { ...base_options.scales.y, stacked: true },
             },
         }),
     });

@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import and_, case, desc, extract, func, literal, not_, text
+from sqlalchemy.dialects import postgresql
 
 from app.schemas import Comment, Post, User
 from app.services.db import Session, get_db
@@ -15,9 +16,11 @@ router = APIRouter(prefix="/stats")
 FOLLOWER_BUCKETS = [0, 1, 2, 5, 10, 50, 100, 500, 1000, 5000]
 RATIO_BUCKETS = [0, 0.1, 0.5, 1, 1.25, 1.5, 1.75, 2, 3, 5, 10]
 
+# ИТД keeps only the month for most users: noon of the 1st in UTC, stored as is
+# in older rows and in the server's local time in newer ones
 IMPRECISE_CREATED_AT = and_(
     extract("day", User.created_at) == 1,
-    extract("hour", User.created_at).in_([6, 7]),
+    extract("hour", User.created_at).in_([6, 7, 12]),
     extract("minute", User.created_at) == 0,
     extract("second", User.created_at) == 0
 )
@@ -68,8 +71,9 @@ class LastSeenShare(BaseModel):
 
 class Registrations(BaseModel):
     date: datetime
-    count: int  # without month-only dates
-    count_all: int  # everything
+    count: int  # exact days
+    count_approx: int  # month-only dates placed on the day of the first trace
+    count_all: int  # everything, month-only dates on the 1st
 
 
 class Total(BaseModel):
@@ -77,22 +81,57 @@ class Total(BaseModel):
     total: int
 
 
-def get_registrations(db: Session) -> list[Registrations]:
-    day = func.date_trunc("day", User.created_at).label("day")
-    rows = (
-        db.query(
-            day,
-            func.count(User.id),
-            func.count(User.id).filter(not_(IMPRECISE_CREATED_AT))
+# a month-only registration goes on the day of the user's first trace when that
+# falls in the same month, like services/registration.py does for one profile
+REGISTRATIONS = text(
+    """
+    with u as (
+        select created_at, date_trunc('month', created_at) as month,
+            case when {imprecise} then least(
+                found_at,
+                (select min(created_at) from posts where author_id = users.user_id),
+                (select min(created_at) from comments where author_id = users.user_id),
+                (select min(recorded_at) from user_snapshots
+                    where user_id = users.user_id),
+                (select min(recorded_at) from user_profile_snapshots
+                    where user_id = users.user_id)
+            ) end as trace
+        from users
+        where created_at is not null
+    ),
+    days as (
+        select
+            case
+                when trace is null then date_trunc('day', created_at)
+                when trace < month + interval '1 month'
+                    then greatest(date_trunc('day', trace), month)
+            end as day,
+            trace is not null as approx,
+            date_trunc('day', created_at) as stored
+        from u
+    ),
+    shown as (
+        select day, count(*) filter (where not approx) as exact,
+            count(*) filter (where approx) as approx
+        from days where day is not null group by day
+    ),
+    stored as (select stored as day, count(*) as total from days group by stored)
+    select coalesce(shown.day, stored.day) as day, coalesce(exact, 0),
+        coalesce(approx, 0), coalesce(total, 0)
+    from shown full join stored on shown.day = stored.day
+    order by 1
+    """.format(
+        imprecise=IMPRECISE_CREATED_AT.compile(
+            dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
         )
-        .where(User.created_at.isnot(None))
-        .group_by("day")
-        .order_by("day")
-        .all()
     )
+)
+
+
+def get_registrations(db: Session) -> list[Registrations]:
     return [
-        Registrations(date=value, count=precise, count_all=total)
-        for value, total, precise in rows
+        Registrations(date=day, count=exact, count_approx=approx, count_all=total)
+        for day, exact, approx, total in db.execute(REGISTRATIONS)
     ]
 
 
