@@ -1,7 +1,10 @@
 {% extends "base.html" %}
+{% import "ebdi/components/user_card.html" as card %}
 
 {% block head %}
+<link rel="stylesheet" href="{{ static('css/ebdi/user_card.css') }}">
 <link rel="stylesheet" href="{{ static('css/ebdi/graph.css') }}">
+<script src="{{ static('js/ebdi/user_card.js') }}"></script>
 <script type="module" src="{{ static('js/ebdi/graph.js') }}"></script>
 {% endblock %}
 
@@ -30,28 +33,11 @@
     </div>
     <a id="graph-logo" href="/ebdi"><img src="/static/images/ebdi.png" alt="logo"></a>
 
-    <aside id="graph-panel" hidden>
-        <div id="panel-actions">
-            <a class="panel-action" id="panel-posts" title="Посты" aria-label="Посты" target="_blank">
-                <img src="/static/icons/comment.svg">
-            </a>
-            <button class="panel-action" id="panel-close" title="Закрыть" aria-label="Закрыть">
-                <img src="/static/icons/close.svg">
-            </button>
-        </div>
+    <aside id="graph-panel" class="user-card" hidden>
+        {{ card.card_actions(["posts", "refresh", "close"]) }}
         <div id="panel-scroll">
-            <div id="panel-banner"></div>
-            <div id="panel-identity">
-                <div id="panel-avatar"></div>
-                <div id="panel-names">
-                    <a id="panel-display-name" target="_blank"></a>
-                    <div id="panel-username"></div>
-                </div>
-            </div>
-            <div id="panel-badges" hidden></div>
-            <div id="panel-bio" hidden></div>
-            <div id="panel-counts"></div>
-            <div id="panel-dates"></div>
+            {{ card.card_profile() }}
+            {{ card.card_dates() }}
             <div id="panel-tabs">
                 <button type="button" class="panel-tab" data-kind="followers">Подписчики <span></span></button>
                 <button type="button" class="panel-tab" data-kind="following">Подписки <span></span></button>

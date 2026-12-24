@@ -39,26 +39,22 @@ let dialog_user = null;
 let dialog_token = 0;
 let scroll_lock_offset = 0;
 
+const {
+    normalize_emoji,
+    display_emoji,
+    format_date,
+    registration_info,
+    render_badge_icon,
+    apply_style,
+    STYLE_STRIP_RE,
+} = ebdi_user_card;
+
 function get_el(id) {
     const element = document.getElementById(id);
     if (!element) {
         console.warn(`element ${id} not found`);
     }
     return element;
-}
-
-function normalize_emoji(value) {
-    return value.replace(/[\uFE0E\uFE0F]/g, "");
-}
-
-// clans are stored without variation selectors, VS16 goes right after every
-// emoji that is text by default, inside ZWJ sequences too, not at the end
-function display_emoji(value) {
-    return normalize_emoji(value)
-        .replace(/\p{Extended_Pictographic}(?!\p{Emoji_Modifier})/gu, (char) =>
-            /\p{Emoji_Presentation}/u.test(char) ? char : char + "\uFE0F",
-        )
-        .replace(/([0-9#*])\u20E3/g, "$1\uFE0F\u20E3");
 }
 
 function read_url_state() {
@@ -239,23 +235,6 @@ function render_place(node, user) {
     place.textContent = user.rank + ".";
 }
 
-function render_badge_icon(user) {
-    let src = null;
-    if (user.verified && user.has_itdp) {
-        src = "/static/icons/itdp_verified.svg";
-    } else if (user.verified) {
-        src = "/static/icons/verified.svg";
-    } else if (user.has_itdp) {
-        src = "/static/icons/itdp.svg";
-    }
-    if (!src) {
-        return null;
-    }
-    const icon = document.createElement("img");
-    icon.src = src;
-    return icon;
-}
-
 function render_user(user) {
     const node = user_template.cloneNode(true);
     node.removeAttribute("id");
@@ -314,39 +293,6 @@ function format_row_date(user) {
     return user.created_at
         ? registration_info(user, false)
         : { text: "-", hint: "" };
-}
-
-const BORDERS = new Set([
-    "heavy",
-    "rainbow",
-    "underline",
-    "wave",
-    "shimmer",
-    "corners",
-    "ticket",
-    "glow",
-    "comet",
-    "dashmove",
-    "holo",
-    "glitch",
-    "crt",
-    "ember",
-    "pixel",
-    "spot",
-]);
-const ARTS = new Set(["pswet", "nowkie", "67", "itd"]);
-
-const STYLE_RE = /ebdi:(border|art):([a-z0-9-]{1,16})/gi;
-const STYLE_STRIP_RE = /\s*ebdi:(?:border|art):[a-z0-9-]{1,16}/gi;
-
-function apply_style(node, bio) {
-    // borders and arts of the users can be turned off in the settings
-    if (!bio || !ebdi_settings.values.user_styles) return;
-    for (const [, slot, raw] of bio.matchAll(STYLE_RE)) {
-        const value = raw.toLowerCase();
-        if (slot == "border" && BORDERS.has(value)) node.dataset.border = value;
-        if (slot == "art" && ARTS.has(value)) node.dataset.art = value;
-    }
 }
 
 function update_gaps() {
@@ -701,100 +647,6 @@ function format_number(value) {
     return ebdi_settings.format_count(value);
 }
 
-function format_date(value) {
-    if (value == null || value == undefined || value == "") {
-        return null;
-    }
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) {
-        return String(value);
-    }
-    return date
-        .toLocaleString("ru-RU", {
-            year: "numeric",
-            month: "long",
-            day: "numeric",
-            hour: "2-digit",
-            minute: "2-digit",
-        })
-        .replace(" г.", "");
-}
-
-// итд lost the exact registration time of most users, only the month is
-// kept and the time is set to noon of the 1st in UTC
-function registration_month(value) {
-    const date = new Date(value);
-    let year, month;
-    if (
-        date.getUTCDate() == 1 &&
-        date.getUTCHours() == 12 &&
-        date.getUTCMinutes() == 0 &&
-        date.getUTCSeconds() == 0 &&
-        date.getUTCMilliseconds() == 0
-    ) {
-        [year, month] = [date.getUTCFullYear(), date.getUTCMonth()];
-    } else {
-        // the same placeholder stored as the server's local time
-        const match = /^(\d{4})-(\d{2})-01T12:00:00(\.0+)?([+-]|Z|$)/.exec(
-            value,
-        );
-        if (!match) {
-            return null;
-        }
-        [year, month] = [Number(match[1]), Number(match[2]) - 1];
-    }
-    return new Date(Date.UTC(year, month, 15))
-        .toLocaleString("ru-RU", {
-            year: "numeric",
-            month: "long",
-            timeZone: "UTC",
-        })
-        .replace(" г.", "");
-}
-
-// the first trace of the user the server took the day from
-const REGISTRATION_TRACES = {
-    post: "первому посту",
-    comment: "первому комментарию",
-    history: "первой записи в истории профиля",
-    found: "дате добавления в ЕБДИ",
-};
-
-// the registration date to show, approximate ones carry a hint why
-function registration_info(user, with_time = true) {
-    const month = registration_month(user.created_at);
-    if (!month) {
-        const text = with_time
-            ? format_date(user.created_at)
-            : new Date(user.created_at)
-                  .toLocaleString("ru-RU", {
-                      year: "numeric",
-                      month: "long",
-                      day: "numeric",
-                  })
-                  .replace(" г.", "");
-        return { text, hint: "" };
-    }
-    if (!user.registered_approx) {
-        return { text: month, hint: "ИТД показывает только месяц регистрации" };
-    }
-    // a plain date, read in UTC so no time zone moves the day
-    const day = new Date(user.registered_approx + "T00:00:00Z")
-        .toLocaleString("ru-RU", {
-            year: "numeric",
-            month: "long",
-            day: "numeric",
-            timeZone: "UTC",
-        })
-        .replace(" г.", "");
-    return {
-        text: "~" + day,
-        hint:
-            `Примерная дата по ${REGISTRATION_TRACES[user.registered_approx_by]}, ` +
-            `регистрация была в этот день или раньше / ИТД показывает только месяц: ${month}`,
-    };
-}
-
 function create(tag, class_name, text) {
     const node = document.createElement(tag);
     if (class_name) {
@@ -812,48 +664,6 @@ function show_dialog_error(message) {
     // error.hidden = !message;
     console.error(message);
     alert(message);
-}
-
-function render_dialog_header(user) {
-    const banner = get_el("dialog-banner");
-    const has_banner =
-        typeof user.banner == "string" && /^https?:\/\//.test(user.banner);
-    banner.style.backgroundImage = has_banner
-        ? `linear-gradient(to bottom, transparent, color-mix(in srgb, var(--bg) 53%, transparent)), url("${encodeURI(user.banner)}")`
-        : "";
-
-    const avatar = get_el("dialog-avatar");
-    avatar.textContent = display_emoji(user.avatar);
-    avatar.title = "Клан";
-
-    const display_name = get_el("dialog-display-name");
-    display_name.replaceChildren(create("span", null, user.display_name));
-    const icon = render_badge_icon(user);
-    if (icon) {
-        display_name.appendChild(icon);
-    }
-    display_name.href = "https://итд.com/@" + user.user_id;
-    get_el("dialog-username").textContent = "@" + user.username;
-
-    const badges = get_el("dialog-badges");
-    badges.replaceChildren();
-
-    if (user.exists == false) {
-        badges.appendChild(
-            create("div", "dialog-user-deleted", "Удален из ИТД"),
-        );
-    }
-    badges.hidden = !badges.children.length;
-
-    const dialog = get_el("user-dialog");
-    delete dialog.dataset.art;
-    delete dialog.dataset.border;
-
-    const bio = get_el("dialog-bio");
-    bio.textContent = user.bio?.replace(STYLE_STRIP_RE, "").trim() ?? "";
-    bio.hidden = !user.bio?.replace(STYLE_STRIP_RE, "").trim();
-
-    apply_style(dialog, user.bio);
 }
 
 function render_gap(label, amount) {
@@ -915,61 +725,8 @@ function render_dialog_ranks(ranks, user) {
     );
 }
 
-function render_dialog_dates(user) {
-    const container = get_el("dialog-dates");
-    container.replaceChildren();
-    for (const entry of [
-        { field: "created_at", label: "Дата регистрации" },
-        { field: "last_seen", label: "Последняя активность" },
-        { field: "found_at", label: "Добавлен в ЕБДИ" },
-        { field: "updated_at", label: "Последняя синхронизация с ИТД" },
-    ]) {
-        if (!user[entry.field]) {
-            continue;
-        }
-        let value;
-        let hint = "";
-        if (entry.field == "last_seen") {
-            if (
-                ["recently", "minutes", "hours", "just_now"].includes(
-                    user[entry.field],
-                )
-            ) {
-                value = "~1 день назад";
-            } else if (user[entry.field] == "this_week") {
-                value = "~7 дней назад";
-            } else if (user[entry.field] == "this_month") {
-                value = "~30 дней назад";
-            } else if (user[entry.field] == "long_ago") {
-                value = "Давно";
-            } else {
-                value = "Скрыто";
-            }
-        } else if (entry.field == "created_at") {
-            ({ text: value, hint } = registration_info(user));
-        } else {
-            value = format_date(user[entry.field]);
-            if (!value) {
-                console.warn(
-                    `failed to format date ${user[entry.field]} field=${entry.field}`,
-                );
-            }
-        }
-        const item = create("div", "dialog-date");
-        item.append(create("div", "dialog-date-label", entry.label));
-        const value_node = create("div", "dialog-date-value", value);
-        if (hint) {
-            value_node.title = hint;
-            value_node.classList.add("date-approximate");
-        }
-        item.append(value_node);
-        container.append(item);
-    }
-}
-
 function render_dialog(user) {
-    render_dialog_header(user);
-    render_dialog_dates(user);
+    ebdi_user_card.render(get_el("user-dialog"), user);
 }
 
 async function load_dialog_ranks(user, token) {
@@ -1492,14 +1249,6 @@ function close_user_dialog() {
         dialog.close();
     }
 }
-function set_refreshing(on) {
-    const button = get_el("dialog-refresh");
-    button.classList.toggle("load", on);
-    button.disabled = on;
-    get_el("dialog-status").hidden = !on;
-    get_el("user-dialog").classList.toggle("refreshing", on);
-}
-
 function update_row(user) {
     const node = find_user_node(user.user_id);
     if (node) {
@@ -1513,49 +1262,24 @@ async function refresh_dialog_user() {
     if (!user) {
         return;
     }
-    set_refreshing(true);
-    try {
-        const res = await fetch(`/api/ebdi/users/${user.id}/refresh`, {
-            method: "POST",
-        });
-        if (res.status == 429) {
-            if (token == dialog_token) {
-                show_dialog_error(
-                    "Слишком частые обновления, подождите немного",
-                );
-            }
-            return;
+    const dialog = get_el("user-dialog");
+    ebdi_user_card.set_refreshing(dialog, true);
+    const { user: fresh, error } = await ebdi_user_card.refresh(user);
+    ebdi_user_card.set_refreshing(dialog, false);
+    if (error) {
+        if (token == dialog_token) {
+            show_dialog_error(error);
         }
-        if (!res.ok) {
-            if (token == dialog_token) {
-                show_dialog_error(`Ошибка обновления: ${res.status}`);
-            }
-            return;
-        }
-        // the refresh response has rank and position empty (null, 0), the
-        // list ones stay
-        const json = await res.json();
-        for (const key of ["rank", "position"]) {
-            if (!json[key]) {
-                delete json[key];
-            }
-        }
-        const fresh = { ...user, ...json };
-        users_by_id.set(fresh.user_id, fresh);
-        update_row(fresh);
-
-        if (token != dialog_token) {
-            return;
-        }
-        dialog_user = fresh;
-        render_dialog(fresh);
-        await load_dialog_ranks(fresh, token);
-    } catch (error) {
-        console.warn("user refresh failed", error);
-        alert("Не удалось обновить данные пользователя");
-    } finally {
-        set_refreshing(false);
+        return;
     }
+    users_by_id.set(fresh.user_id, fresh);
+    update_row(fresh);
+    if (token != dialog_token) {
+        return;
+    }
+    dialog_user = fresh;
+    render_dialog(fresh);
+    await load_dialog_ranks(fresh, token);
 }
 
 async function download_dialog_card() {
@@ -1602,19 +1326,17 @@ function init_user_dialog() {
             open_user_dialog(users_by_id.get(node.dataset.userId));
         }
     });
-    get_el("dialog-close").addEventListener("click", close_user_dialog);
-    get_el("dialog-refresh").addEventListener("click", refresh_dialog_user);
-    get_el("dialog-graph").addEventListener("click", () =>
+    const action = (name) => ebdi_user_card.action(dialog, name);
+    action("close").addEventListener("click", close_user_dialog);
+    action("refresh").addEventListener("click", refresh_dialog_user);
+    action("graph").addEventListener("click", () =>
         window.open(
             "/ebdi/graph?" + new URLSearchParams({ user: dialog_user.username }),
             "_blank",
         ),
     );
     // get_el("dialog-download").addEventListener("click", download_dialog_card);
-    get_el("dialog-profile-history").addEventListener(
-        "click",
-        open_profile_dialog,
-    );
+    action("history").addEventListener("click", open_profile_dialog);
     const profile_dialog = get_el("profile-dialog");
     get_el("profile-dialog-close").addEventListener("click", () =>
         profile_dialog.close(),
