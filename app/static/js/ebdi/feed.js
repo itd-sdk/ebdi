@@ -827,18 +827,21 @@ function render_poll(post) {
         }
         poll.append(option);
     });
+    // the site reads the votes in its own queue, a new poll waits for its turn
     const notes = [];
     if (votes) {
         notes.push(
             `${format_number(voters)} ${plural(voters, "проголосовал", "проголосовали", "проголосовали")}`,
         );
     } else {
-        notes.push("Голоса появятся после следующего обновления поста");
+        notes.push("Голоса пока не доступны");
     }
     if (post.poll_multiple) {
         notes.push("можно выбрать несколько");
     }
-    poll.append(create("div", "post-poll-note", notes.join(" · ")));
+    if (notes.length) {
+        poll.append(create("div", "post-poll-note", notes.join(" · ")));
+    }
     return poll;
 }
 

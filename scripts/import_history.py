@@ -32,7 +32,6 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from datetime import datetime
-from os import getenv
 from pathlib import Path
 from uuid import UUID
 
@@ -42,6 +41,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.schemas import UserProfileSnapshot, UserSnapshot
+from app.services.db import database_url
 from app.services.history import PROFILE_FIELDS
 
 BATCH = 5000
@@ -366,7 +366,7 @@ def main(args: list[str]) -> None:
         backups.append((date, Path(path)))
     backups.sort()
 
-    engine = create_engine(getenv("DATABASE_URL", ""))
+    engine = create_engine(database_url())
     for table in ("user_snapshots", "user_profile_snapshots"):
         if not inspect(engine).has_table(table):
             sys.exit(f"{table} table is missing, run `alembic upgrade head` first")

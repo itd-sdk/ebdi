@@ -10,10 +10,18 @@ Base = declarative_base()
 SessionLocal = None
 
 
+def database_url() -> str:
+    url = getenv("DATABASE_URL", "")
+    # heroku-style urls, sqlalchemy knows only the postgresql name
+    if url.startswith("postgres://"):
+        url = "postgresql://" + url.removeprefix("postgres://")
+    return url
+
+
 def create_db() -> None:
     global SessionLocal
     engine = create_engine(
-        getenv("DATABASE_URL", ""),
+        database_url(),
         pool_size=3,
         max_overflow=10,
         pool_recycle=900,

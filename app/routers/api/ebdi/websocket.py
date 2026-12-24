@@ -62,7 +62,7 @@ POSTS_INTERVALS = {
     "this_month": timedelta(days=14)
 }
 POSTS_INTERVAL_DEFAULT = timedelta(days=7)
-# how often each task type is given out relative to the others, 0 turns it off;
+# the share of the clients' time each task type gets, 0 turns it off;
 # set from the admin panel and kept in a file across restarts
 # posts are split in the first pass over a user and the rechecks of known ones
 DEFAULT_TASK_WEIGHTS = {"update": 10, "posts_new": 10, "posts_recheck": 3, "create": 0}
@@ -123,6 +123,7 @@ class Task:
     renew_found_at: bool = False
     manual: bool = False  # sent from the admin panel
     done: int = 0  # handled targets, created users or saved posts
+    found: set[UUID] = field(default_factory=set)  # create: users the search returned
     # plain copies for the admin panel, it must not touch the connection's session
     usernames: list[str] = field(default_factory=list)
     target_posts: int = 0
@@ -195,6 +196,44 @@ def increment_prefix(prefix: str) -> str:
     return ALPHABET[0] * len(prefix)
 
 
+def search_limit() -> int:
+    # users a search returns at most, a full page means some were cut off
+    return int(getenv("EBDI_SEARCH_LIMIT", "20"))
+
+
+MAX_PREFIX = 8  # a search that is still full this deep is not split further
+
+
+def locked_settings(db: Session):
+    settings = get_settings(db)
+    # several connections take and push prefixes at once
+    db.refresh(settings, with_for_update=True)
+    return settings
+
+
+def finish_create_task(db: Session, task: Task) -> None:
+    """Queue the longer prefixes when the search hit the result limit"""
+    if task.manual or task.prefix is None:
+        return
+    if len(task.found) < search_limit() or len(task.prefix) >= MAX_PREFIX:
+        return
+    settings = locked_settings(db)
+    # reversed so that the children are taken in the alphabet order
+    children = [task.prefix + char for char in reversed(ALPHABET)]
+    settings.search_queue = settings.search_queue + children
+    db.commit()
+    l.debug("search %r is full, %s longer prefixes queued", task.prefix, len(children))
+
+
+def requeue_create_task(db: Session, task: Task) -> None:
+    """A search the client dropped is given out again"""
+    if task.manual or task.prefix is None:
+        return
+    settings = locked_settings(db)
+    settings.search_queue = settings.search_queue + [task.prefix]
+    db.commit()
+
+
 def refresh_interval():
     refresh_tiers = [
         (1000, timedelta(hours=12)),
@@ -232,11 +271,14 @@ def refresh_interval():
     )
 
 
-def update_task(db: Session, app: App) -> Task | None:
+def update_task(db: Session, app: App, ahead: bool = False) -> Task | None:
+    """Users due for an update; ahead: the stalest ones even if not due yet"""
     priority = func.extract("epoch", func.now() - User.updated_at) / refresh_interval()
+    query = db.query(User)
+    if not ahead:
+        query = query.where(priority >= 0.8)
     targets = (
-        db.query(User)
-        .where(priority >= 0.8)
+        query
         .where(User.id.not_in(get_targets()))
         .where(User.followers_count >= 1)
         .order_by(desc(priority))
@@ -268,8 +310,9 @@ def posts_new_task(db: Session, app: App) -> Task | None:
     return Task(app.name, TaskType.posts, [target], full=target.posts_recheck)
 
 
-def posts_recheck_task(db: Session, app: App) -> Task | None:
-    """Recent posts of a known user, the most overdue one first"""
+def posts_recheck_task(db: Session, app: App, ahead: bool = False) -> Task | None:
+    """Recent posts of a known user, the most overdue one first;
+    ahead: also a user whose recheck is not due yet"""
     interval = case(
         *[
             (User.last_seen == value, int(interval.total_seconds()))
@@ -278,14 +321,16 @@ def posts_recheck_task(db: Session, app: App) -> Task | None:
         else_=int(POSTS_INTERVAL_DEFAULT.total_seconds())
     )
     overdue = func.extract("epoch", func.now() - User.posts_updated_at) / interval
+    query = db.query(User)
+    if not ahead:
+        query = query.where(overdue >= 1)
     target = (
-        db.query(User)
+        query
         .where(User.exists.is_(True))
         .where(User.posts_count > 0)
         # long inactive users are fetched once and not rechecked
         .where(User.last_seen.is_distinct_from("long_ago"))
         .where(User.posts_updated_at.is_not(None))
-        .where(overdue >= 1)
         .where(User.id.not_in(get_targets()))
         .order_by(desc(overdue))
         .first()
@@ -294,9 +339,13 @@ def posts_recheck_task(db: Session, app: App) -> Task | None:
 
 
 def create_task(db: Session, app: App) -> Task | None:
-    settings = get_settings(db)
-    prefix = settings.search_cursor
-    settings.search_cursor = increment_prefix(prefix)
+    settings = locked_settings(db)
+    if settings.search_queue:
+        prefix = settings.search_queue[-1]
+        settings.search_queue = settings.search_queue[:-1]
+    else:
+        prefix = settings.search_cursor
+        settings.search_cursor = increment_prefix(prefix)
     db.commit()
     return Task(app.name, TaskType.create, prefix=prefix)
 
@@ -309,21 +358,43 @@ TASK_BUILDERS = {
 }
 
 
+# kinds that can work ahead of schedule when nothing is due
+AHEAD_BUILDERS = {"update": update_task, "posts_recheck": posts_recheck_task}
+
+
 def new_task(db: Session, app: App) -> Task | None:
     manual = take_manual_task(db, app)
     if manual is not None:
         return manual
 
-    # a type is drawn by its weight, a type without work passes the turn on
+    # the weights are shares of the clients' time: a kind is drawn by its weight,
+    # and only the drawn create searches for new users, it is never a fallback
     weights = get_task_weights()
     kinds = [kind for kind in TASK_BUILDERS if weights[kind] > 0]
-    while kinds:
-        kind = choices(kinds, [weights[k] for k in kinds])[0]
+    if not kinds:
+        return None
+    kind = choices(kinds, [weights[k] for k in kinds])[0]
+    if kind == "create":
+        return create_task(db, app)
+
+    # the drawn kind first, then the other ones by their weights
+    order = [kind]
+    rest = [k for k in kinds if k not in (kind, "create")]
+    while rest:
+        order.append(choices(rest, [weights[k] for k in rest])[0])
+        rest.remove(order[-1])
+    for kind in order:
         task = TASK_BUILDERS[kind](db, app)
         if task is not None:
             return task
-        kinds.remove(kind)
-    return None
+    # nothing is due: update users and recheck posts before their time
+    for kind in order:
+        if kind in AHEAD_BUILDERS:
+            task = AHEAD_BUILDERS[kind](db, app, ahead=True)
+            if task is not None:
+                return task
+    # an empty database has nothing to update yet
+    return create_task(db, app) if "create" in kinds else None
 
 
 def task_response(db: Session, task: Task) -> BaseModel:
@@ -439,6 +510,8 @@ async def disconnect(name: str) -> None:
 async def handle_task(connection: Connection, request: TaskRequest):
     if connection.task is not None and connection.task in tasks:
         tasks.remove(connection.task)
+    if connection.task is not None and connection.task.type == TaskType.create:
+        finish_create_task(connection.db, connection.task)
 
     connection.task = new_task(connection.db, connection.app)
     if connection.task is None:
@@ -513,6 +586,9 @@ async def handle_create(conn: Connection, request: CreateRequest):
 
 
 async def handle_known(conn: Connection, request: KnownRequest):
+    if conn.task is not None and conn.task.type == TaskType.create:
+        # the client checks what its search found, that tells if it was cut off
+        conn.task.found.update(request.target_ids)
     known = [
         u.user_id
         for u in conn.db.query(User.user_id).where(User.user_id.in_(request.target_ids))
@@ -544,9 +620,9 @@ async def handle_post(conn: Connection, request: PostRequest):
     }
     if row["reposts_count"] is None:
         del row["reposts_count"]
-    if row["poll_votes"] is None:
-        del row["poll_votes"]
-        del row["poll_total_votes"]
+    # votes come only from the site's own account, see services/polls.py
+    del row["poll_votes"]
+    del row["poll_total_votes"]
     if conn.task.renew_found_at:
         # regular passes and manual full rescans keep the first found_at
         row["found_at"] = func.now()
@@ -721,5 +797,11 @@ async def api_websocket_ebdi(
     finally:
         if conn.task is not None and conn.task in tasks:
             tasks.remove(conn.task)
+        if conn.task is not None and conn.task.type == TaskType.create:
+            try:
+                conn.db.rollback()
+                requeue_create_task(conn.db, conn.task)
+            except Exception as error:
+                l.warning("(%s) search %r lost: %r", name, conn.task.prefix, error)
         if connections.get(name) is conn:
             del connections[name]

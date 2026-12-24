@@ -17,6 +17,7 @@ from app.routers.api.ebdi.storage import save_comments
 from app.schemas import Post, User
 from app.services.db import Session, get_db
 from app.services.limiter import get_limiter
+from app.services.polls import poll_votes, save_poll_votes
 
 router = APIRouter(prefix="/posts")
 l = get_logger("ebdi.posts")
@@ -403,9 +404,7 @@ def api_post_ebdi_post_refresh(
         post.edited_at = itd_post.edited_at
         post.dominant = itd_post.dominant
         post.attachments = [attachment.url for attachment in itd_post.attachments]
-        if itd_post.poll:
-            post.poll_votes = [option.votes for option in itd_post.poll.options]
-            post.poll_total_votes = itd_post.poll.total_votes
+        save_poll_votes(post, poll_votes(itd_post))
         post.exists = True
         post.deleted_at = None
         # fetched by the site itself, it is no longer some client's version
