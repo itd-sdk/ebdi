@@ -1,23 +1,23 @@
-from collections.abc import Iterator
 from datetime import date, datetime, timedelta
 from enum import Enum
-from json import dumps
 from time import time
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import FileResponse, JSONResponse, Response
 from itd import User as ItdUser
 from itd.exceptions import NotFoundError, TargetUserBannedError
 from pydantic import BaseModel
-from sqlalchemy import and_, func, or_, text
+from sqlalchemy import and_, func, or_
+from sqlalchemy.dialects.postgresql import array
 
 from app.routers.api.ebdi.dates import LocalDatetime
 from app.routers.api.ebdi.protocol import NewUserBody
 from app.routers.api.ebdi.storage import set_user_exists
 from app.schemas import User, UserProfileSnapshot, UserSnapshot
-from app.services.db import Session, get_db, new_session
+from app.services.db import Session, get_db
 from app.services.emoji import normalize_emoji
+from app.services.graph import build_around, full_graph_file
 from app.services.history import PROFILE_FIELDS, record_changes, user_state
 from app.services.limiter import get_limiter
 from app.services.registration import Source, approximate_registrations
@@ -163,6 +163,63 @@ def api_get_ebdi_users(
     )
     print(time() - start)
     return res
+
+
+class Connections(Enum):
+    followers = "followers"
+    following = "following"
+
+
+class ConnectionUser(BaseModel):
+    id: int
+    username: str
+    display_name: str
+    avatar: str
+    verified: bool
+    followers_count: int
+
+
+class ConnectionsResponse(BaseModel):
+    total: int
+    users: list[ConnectionUser]
+
+
+@router.get("/{id}/connections", response_model=ConnectionsResponse)
+@get_limiter().limit("60/minute")
+def api_get_ebdi_user_connections(
+    request: Request,
+    id: int,
+    kind: Connections,
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    db: Session = Depends(get_db)
+):
+    """Followers or follows, from both sides like the graph edges: a follow is
+    kept in the follower's `following` or in the followed one's `followers`"""
+    user = db.query(User).where(User.id == id).first()
+    if user is None:
+        raise HTTPException(404, "user not found")
+    if kind == Connections.followers:
+        linked = or_(
+            User.user_id.in_(user.followers),
+            User.following.op("@>")(array([user.user_id]))
+        )
+    else:
+        linked = or_(
+            User.user_id.in_(user.following),
+            User.followers.op("@>")(array([user.user_id]))
+        )
+    query = db.query(User).where(linked).where(User.id != user.id)
+    users = (
+        query.order_by(User.followers_count.desc(), User.id)
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    return ConnectionsResponse(
+        total=query.count(),
+        users=[ConnectionUser.model_validate(u, from_attributes=True) for u in users]
+    )
 
 
 @router.get("/{id}/ranks")
@@ -454,69 +511,52 @@ def api_get_user_count(request: Request, db: Session = Depends(get_db)):
     return {"count": request.app.state.users_count}
 
 
-# users linked by follows, each pair once; stored in a temp table because both
-# the nodes and the edges queries need it
-GRAPH_EDGES = """
-    create temp table graph_edges on commit drop as
-    with active as (
-        select id, user_id, following, followers
-        from users
-        where followers_count > 0 or following_count > 0
-    )
-    select distinct least(a.id, b.id) as source, greatest(a.id, b.id) as target
-    from active a
-    cross join lateral unnest(a.following || a.followers) as linked(user_id)
-    join active b on b.user_id = linked.user_id
-    where a.id <> b.id
-"""
-GRAPH_NODES = """
-    select id, username, display_name, followers_count, following_count, verified, avatar
-    from users
-    where id in (select source from graph_edges union select target from graph_edges)
-"""
-GRAPH_BATCH = 5000
-
-
-def stream_graph() -> Iterator[str]:
-    # a server-side cursor keeps only one batch in memory, the full graph of
-    # 450k+ users used to take hundreds of megabytes per request
-    with new_session() as db:
-        db.execute(text(GRAPH_EDGES))
-        yield '{"nodes":['
-        separator = ""
-        nodes = db.execute(
-            text(GRAPH_NODES), execution_options={"yield_per": GRAPH_BATCH}
-        )
-        for rows in nodes.partitions(GRAPH_BATCH):
-            yield separator + ",".join(
-                dumps(
-                    {
-                        "id": id,
-                        "username": username,
-                        "display_name": display_name,
-                        "followers": followers,
-                        "following": following,
-                        "verified": verified,
-                        "avatar": avatar
-                    }
-                )
-                for id, username, display_name, followers, following, verified, avatar in rows
-            )
-            separator = ","
-        yield '],"edges":['
-        separator = ""
-        edges = db.execute(
-            text("select source, target from graph_edges"),
-            execution_options={"yield_per": GRAPH_BATCH}
-        )
-        for rows in edges.partitions(GRAPH_BATCH):
-            yield separator + ",".join(
-                f'{{"source":{source},"target":{target}}}' for source, target in rows
-            )
-            separator = ","
-        yield "]}"
+GRAPH_HEADERS = {"Content-Encoding": "gzip", "Cache-Control": "no-cache"}
 
 
 @router.get("/graph")
-def api_get_users_graph():
-    return StreamingResponse(stream_graph(), media_type="application/json")
+def api_get_users_graph(
+    request: Request, user: str | None = None, db: Session = Depends(get_db)
+):
+    """Binary graph (see services/graph.py): every user, or the ones around `user`"""
+    if user is not None:
+        root = (
+            db.query(User.id)
+            .where(func.lower(User.username) == user.lower())
+            .where(or_(User.followers_count > 0, User.following_count > 0))
+            .first()
+        )
+        if root is None:
+            raise HTTPException(404, "user not in graph")
+        around = build_around(db, root.id)
+        return Response(
+            around.data,
+            media_type="application/octet-stream",
+            headers={
+                **GRAPH_HEADERS,
+                "X-Graph-Depth": str(around.depth),
+                "X-Graph-Limited": "1" if around.limited else "0",
+            },
+        )
+
+    path = full_graph_file()
+    stat = path.stat()
+    etag = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
+    # the browser keeps the graph and only asks whether it changed
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers={"ETag": etag, **GRAPH_HEADERS})
+    return FileResponse(
+        path,
+        media_type="application/octet-stream",
+        headers={"ETag": etag, **GRAPH_HEADERS},
+    )
+
+
+# after the fixed paths (/search, /count, /graph), an int id would swallow them
+@router.get("/{id}", response_model=UserResponse)
+@get_limiter().limit("60/minute")
+def api_get_ebdi_user(request: Request, id: int, db: Session = Depends(get_db)):
+    user = db.query(User).where(User.id == id).first()
+    if user is None:
+        raise HTTPException(404, "user not found")
+    return user_responses(db, [user])[0]

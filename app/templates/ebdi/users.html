@@ -1,8 +1,11 @@
 {% extends "ebdi/base.html" %}
 {% set active_tab = "users" %}
+{% import "ebdi/components/user_card.html" as card %}
 
 {% block ebdi_head %}
+<link rel="stylesheet" href="{{ static('css/ebdi/user_card.css') }}">
 <link rel="stylesheet" href="{{ static('css/ebdi/users.css') }}">
+<script src="{{ static('js/ebdi/user_card.js') }}"></script>
 <script src="{{ static('js/ebdi/users.js') }}"></script>
 <script type="module" src="https://cdn.jsdelivr.net/npm/emoji-picker-element@1/index.js"></script>
 <meta name="description" content="Единая База Данных ИТД: Ранкинг, топ пользователей, поиск, сортировка">
@@ -132,34 +135,11 @@
     </div>
 </dialog>
 
-<dialog id="user-dialog">
-    <div id="dialog-status" hidden>Обновление...</div>
-    <div id="dialog-actions">
-        <!--<button class="dialog-action" id="dialog-download" title="Скачать карточку" aria-label="Скачать карточку">
-            <img src="/static/icons/download.svg">
-        </button>-->
-        <button class="dialog-action" id="dialog-profile-history" title="История профиля" aria-label="История профиля">
-            <img src="/static/icons/history.svg">
-        </button>
-        <button class="dialog-action" id="dialog-refresh" title="Обновить данные" aria-label="Обновить данные">
-            <img src="/static/icons/refresh.svg">
-        </button>
-        <button class="dialog-action" id="dialog-close" title="Закрыть" aria-label="Закрыть">
-            <img src="/static/icons/close.svg">
-        </button>
-    </div>
+<dialog id="user-dialog" class="user-card">
+    {{ card.card_actions(["graph", "history", "refresh", "close"]) }}
 
     <div id="dialog-scroll" tabindex="-1" autofocus>
-        <div id="dialog-banner"></div>
-        <div id="dialog-identity">
-            <div id="dialog-avatar"></div>
-            <div id="dialog-names">
-                <a id="dialog-display-name" target="_blank"></a>
-                <div id="dialog-username"></div>
-            </div>
-        </div>
-        <div id="dialog-badges" hidden></div>
-        <div id="dialog-bio" hidden></div>
+        {{ card.card_profile() }}
         <div id="dialog-error" hidden></div>
 
         <div class="dialog-section-title">Статистика</div>
@@ -181,8 +161,7 @@
             <div id="dialog-history-note" hidden></div>
         </div>
 
-        <div class="dialog-section-title">Даты</div>
-        <div id="dialog-dates"></div>
+        {{ card.card_dates() }}
     </div>
 </dialog>
 {% endblock %}

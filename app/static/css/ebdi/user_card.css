@@ -1,0 +1,681 @@
+/* the user card: the dialog of the top and the side panel of the graph share it,
+   markup in templates/ebdi/components/user_card.html, code in js/ebdi/user_card.js */
+
+.user-card {
+    position: relative;
+    isolation: isolate;
+}
+
+/* art layer */
+.row::after,
+.user-card::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    pointer-events: none;
+}
+
+.row::after {
+    inset: 0 0 0 auto;
+    width: var(--art-w, 100%);
+    background-image: var(--art-row, var(--art));
+    background-repeat: var(--art-repeat-row, var(--art-repeat, no-repeat));
+    background-position: var(--art-pos-row, var(--art-pos, center right));
+    background-size: var(--art-size-row, var(--art-size, cover));
+    opacity: var(--art-opacity-row, var(--art-opacity, 1));
+    mask-image: var(
+        --art-mask-row,
+        var(--art-mask, linear-gradient(to left, #000 25%, transparent))
+    );
+}
+
+.user-card::after {
+    /* starts below the banner, the banner shows the user's own image */
+    inset: var(--art-top, 180px) 0 0 0;
+    background-image: var(--art-dialog, var(--art));
+    background-repeat: var(--art-repeat-dialog, var(--art-repeat, no-repeat));
+    background-position: var(--art-pos-dialog, var(--art-pos, bottom center));
+    background-size: var(--art-size-dialog, var(--art-size, cover));
+    opacity: var(--art-opacity-dialog, var(--art-opacity, 0.4));
+    mask-image: var(
+        --art-mask-dialog,
+        linear-gradient(to bottom, transparent, #000 120px)
+    );
+}
+
+/* border layer */
+.row::before,
+.user-card::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+}
+
+/* ring: paints only the padding area of ::before */
+:is(
+    [data-border="comet"],
+    [data-border="dashmove"],
+    [data-border="holo"],
+    [data-border="spot"],
+    [data-border="pixel"]
+)::before {
+    padding: var(--bw, 2px);
+    mask-image: linear-gradient(#000 0 0), linear-gradient(#000 0 0);
+    mask-clip: content-box, border-box;
+    mask-composite: exclude;
+}
+
+[data-border="heavy"] {
+    border: 4px #ed6a2d solid;
+}
+[data-border="rainbow"] {
+    border-width: 3px !important;
+    border-style: solid !important;
+    border-image-source: linear-gradient(
+        to right,
+        red,
+        yellow,
+        lime,
+        blue,
+        magenta,
+        red
+    ) !important;
+    border-image-slice: 1 !important;
+}
+[data-border="underline"] {
+    border-bottom: solid 8px #ff854d;
+    padding: 8px 16px 4px 16px;
+}
+/* bad
+.border-gold::before {
+    content: "";
+    background-image: url("/static/images/gold3.png");
+    height: calc(61px + 16px * 2);
+    width: calc(80vw + 3vw * 2);
+    left: calc(10vw - 3vw);
+    position: absolute;
+    background-size: 100% 100%;
+}*/
+.row[data-border="wave"] {
+    padding: 18px 16px;
+    margin-bottom: -9px;
+    margin-top: -9px;
+}
+[data-border="wave"] {
+    /* https://css-tricks.com/how-to-create-wavy-shapes-patterns-in-css/ */
+    mask:
+      /* Gradient 1 */
+        radial-gradient(
+                calc(10px * sqrt(5)) at left 50% bottom calc(10px + 20px),
+                #000 99%,
+                #0000 101%
+            )
+            left calc(50% - 2 * 10px) bottom 0 / calc(4 * 10px) 51% repeat-x,
+        /* Gradient 2 */
+        radial-gradient(
+                calc(10px * sqrt(5)) at left 50% bottom calc(-1 * 20px),
+                #0000 99%,
+                #000 101%
+            )
+            left 50% bottom 10px / calc(4 * 10px) calc(51% - 10px) repeat-x,
+        /* Gradient 3 */
+        radial-gradient(
+                calc(10px * sqrt(5)) at left 50% top calc(10px + 20px),
+                #000 99%,
+                #0000 101%
+            )
+            left calc(50% - 2 * 10px) top 0 / calc(4 * 10px) 51% repeat-x,
+        /* Gradient 4 */
+        radial-gradient(
+                calc(10px * sqrt(5)) at left 50% top calc(-1 * 20px),
+                #0000 99%,
+                #000 101%
+            )
+            left 50% top 10px / calc(4 * 10px) calc(51% - 10px) repeat-x;
+}
+/*[data-filter="hue"] {
+    filter: hue-rotate(67deg);
+}
+[data-filter="blind"] {
+    filter: brightness(5.67);
+}*/
+[data-art="itd"] {
+    --accent: #fff;
+
+    --art: url("/static/images/bg-itd.png");
+    --art-repeat: repeat;
+    --art-pos: left top;
+    --art-size: 120px auto;
+    --art-size-dialog: 20% auto;
+    --art-mask: linear-gradient(to left, #000 40%, transparent);
+    --art-mask-dialog: none;
+}
+
+[data-art="67"] {
+    --art-opacity: 0.6;
+    --accent: #ed6a2d;
+    --art-repeat-dialog: no-repeat;
+
+    /* digits diamond tiled over the 67deg stripes */
+    --art:
+        url("/static/images/bg-67.png"),
+        repeating-linear-gradient(
+            67deg,
+            var(--stripe-dark),
+            var(--stripe-dark) 33.5px,
+            var(--stripe-light) 33.5px,
+            var(--stripe-light) 67px
+        );
+    --art-size: 110px auto, 100% 100%;
+    --art-repeat: repeat, no-repeat;
+    --art-pos: left top, left top;
+    --art-mask: none;
+
+    --art-dialog: url("/static/images/bg-67.gif");
+    --art-size-dialog: 100% 100%;
+    --art-pos-dialog: bottom center;
+    --art-opacity-dialog: 0.5;
+    --art-mask-dialog: none;
+}
+
+.user-card[data-art="67"]::after {
+    animation: jump-67 1s linear;
+}
+
+@keyframes jump-67 {
+    0% {
+        background-position: bottom -1000px center;
+    }
+    40% {
+        background-position: bottom -250px center;
+    }
+    75% {
+        background-position: bottom -230px center;
+    }
+    to {
+        background-position: bottom center;
+    }
+}
+
+[data-art="nowkie"] {
+    --accent: #ff2222;
+    --art: url("/static/images/bg-nowkie.jpg");
+    --art-w: clamp(260px, 38%, 620px);
+    --art-dialog: url("/static/images/bg-nowkie3.jpg");
+    --art-mask-dialog: linear-gradient(to bottom, #00000080, #000 150px);
+    --art-opacity-dialog: 0.45;
+}
+
+[data-art="pswet"] {
+    --accent: #000;
+    --art: url("/static/images/bg-pswet.jpg");
+    --art-w: clamp(260px, 38%, 620px);
+    --art-dialog: url("/static/images/bg-pswet3.jpg");
+}
+
+@property --angle {
+    syntax: "<angle>";
+    initial-value: 0deg;
+    inherits: false;
+}
+
+[data-border="shimmer"] {
+    border: 3px solid transparent;
+    background:
+        linear-gradient(#2c2a27, #2c2a27) padding-box,
+        conic-gradient(
+                from var(--angle),
+                #ed6a2d,
+                var(--accent, #fbeadb),
+                #ed6a2d
+            )
+            border-box;
+    animation: spin-border 2s linear infinite;
+}
+
+@keyframes spin-border {
+    to {
+        --angle: 360deg;
+    }
+}
+[data-border="corners"]::before {
+    --c: var(--accent, #ed6a2d);
+    background-image:
+        linear-gradient(var(--c), var(--c)),
+        linear-gradient(var(--c), var(--c)),
+        linear-gradient(var(--c), var(--c)),
+        linear-gradient(var(--c), var(--c)),
+        linear-gradient(var(--c), var(--c)),
+        linear-gradient(var(--c), var(--c)),
+        linear-gradient(var(--c), var(--c)), linear-gradient(var(--c), var(--c));
+    background-size:
+        14px 3px,
+        3px 14px,
+        14px 3px,
+        3px 14px,
+        14px 3px,
+        3px 14px,
+        14px 3px,
+        3px 14px;
+    background-position:
+        left top,
+        left top,
+        right top,
+        right top,
+        left bottom,
+        left bottom,
+        right bottom,
+        right bottom;
+    background-repeat: no-repeat;
+}
+[data-border="ticket"] {
+    clip-path: polygon(
+        36px 0,
+        100% 0,
+        100% calc(100% - 36px),
+        calc(100% - 36px) 100%,
+        0 100%,
+        0 36px
+    );
+}
+[data-border="comet"]::before {
+    --bw: 2px;
+    background:
+        conic-gradient(
+            from var(--angle),
+            transparent 0 70%,
+            #ff5e00 92%,
+            #fff 100%
+        ),
+        linear-gradient(#ffffff14 0 0);
+    animation: spin-border 3s linear infinite;
+}
+
+[data-border="dashmove"]::before {
+    background: linear-gradient(
+        45deg,
+        #ed6a2d 25%,
+        transparent 25% 50%,
+        #ed6a2d 50% 75%,
+        transparent 75%
+    );
+    background-size: 36px 36px;
+    animation: dashmove 0.6s linear infinite;
+}
+
+@keyframes dashmove {
+    to {
+        background-position: 36px 0;
+    }
+}
+
+[data-border="holo"]::before {
+    --bw: 3px;
+    background: conic-gradient(
+        from 90deg,
+        #ff6ec7,
+        #ffd86e,
+        #6effa8,
+        #6ed8ff,
+        #b56eff,
+        #ff6ec7
+    );
+    animation: holo 6s linear infinite;
+}
+
+@keyframes holo {
+    to {
+        filter: hue-rotate(360deg);
+    }
+}
+
+[data-border="crt"]::before {
+    background:
+        linear-gradient(
+                transparent,
+                color-mix(in srgb, #000 35%, transparent),
+                transparent
+            )
+            0 -50px / 100% 50px no-repeat,
+        repeating-linear-gradient(
+            transparent 0 2px,
+            color-mix(in srgb, #000 12%, transparent) 2px 3px
+        );
+    box-shadow:
+        inset 0 0 0 1px color-mix(in srgb, #000 60%, transparent),
+        inset 0 0 18px -6px #000;
+    animation:
+        crt-scan var(--crt-speed, 2.5s) linear infinite,
+        crt-flicker 5s steps(1) infinite;
+}
+
+.user-card[data-border="crt"]::before {
+    --crt-speed: 5s;
+}
+
+@keyframes crt-scan {
+    to {
+        background-position:
+            0 calc(100% + 50px),
+            0 0;
+    }
+}
+
+@keyframes crt-flicker {
+    0%,
+    93%,
+    100% {
+        opacity: 1;
+    }
+    94% {
+        opacity: 0.55;
+    }
+    96% {
+        opacity: 0.9;
+    }
+    97% {
+        opacity: 0.6;
+    }
+}
+
+[data-border="ember"]::before {
+    background:
+        linear-gradient(
+                90deg,
+                #ff3b00,
+                #ffb300,
+                #ff5e00,
+                #ffd000,
+                #ff2a00,
+                #ff3b00
+            )
+            0 100% / 400px 3px repeat-x,
+        linear-gradient(
+                to top,
+                color-mix(in srgb, #ff3b00 45%, transparent),
+                transparent
+            )
+            0 100% / 100% 22px no-repeat;
+    animation:
+        ember-flow 4s linear infinite,
+        ember 1.8s ease-in-out infinite alternate;
+}
+
+@keyframes ember-flow {
+    /* shift equals tile width, so the loop is seamless */
+    to {
+        background-position:
+            400px 100%,
+            0 100%;
+    }
+}
+
+[data-border="pixel"] {
+    clip-path: polygon(
+        0 calc(6px * 2),
+        6px calc(6px * 2),
+        6px 6px,
+        calc(6px * 2) 6px,
+        calc(6px * 2) 0,
+        calc(100% - 6px * 2) 0,
+        calc(100% - 6px * 2) 6px,
+        calc(100% - 6px) 6px,
+        calc(100% - 6px) calc(6px * 2),
+        100% calc(6px * 2),
+        100% calc(100% - 6px * 2),
+        calc(100% - 6px) calc(100% - 6px * 2),
+        calc(100% - 6px) calc(100% - 6px),
+        calc(100% - 6px * 2) calc(100% - 6px),
+        calc(100% - 6px * 2) 100%,
+        calc(6px * 2) 100%,
+        calc(6px * 2) calc(100% - 6px),
+        6px calc(100% - 6px),
+        6px calc(100% - 6px * 2),
+        0 calc(100% - 6px * 2)
+    );
+}
+
+[data-border="pixel"]::before {
+    --bw: 3px;
+    /*background: var(--accent);*/
+}
+
+
+
+.card-actions {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    z-index: 2;
+    display: flex;
+    flex-direction: row;
+    gap: 6px;
+}
+
+.dialog-action {
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    background-color: var(--bg);
+    border: var(--border) 1px solid;
+    color: var(--text-warm);
+    cursor: pointer;
+    transition:
+        background-color 0.2s,
+        border-color 0.2s;
+}
+
+.dialog-action:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.dialog-action svg {
+    width: 16px;
+    height: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.dialog-action.load svg {
+    animation: loader-spin 0.8s linear infinite;
+}
+
+.card-banner {
+    height: 220px;
+    background-image: linear-gradient(140deg, var(--bg) 20%, var(--surface-raised) 80%);
+    background-size: cover;
+    background-position: center;
+}
+
+.card-identity {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-end;
+    gap: 14px;
+    padding: 0 24px;
+    margin-top: -42px;
+    min-width: 0;
+}
+
+.card-avatar {
+    width: 84px;
+    height: 84px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    border: var(--bg) 3px solid;
+    background-color: var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 38px;
+    cursor: default;
+}
+
+.card-names {
+    min-width: 0;
+    padding-bottom: 6px;
+}
+
+.card-display-name {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    font-size: 22px;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--text-strong);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+}
+
+.card-display-name:hover {
+    color: var(--text-warm);
+}
+
+.card-display-name img {
+    width: 18px;
+    flex-shrink: 0;
+}
+
+.card-username {
+    color: var(--text-dim);
+    font-size: 14px;
+}
+
+.card-badges {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 14px 24px 0;
+}
+
+.dialog-user-deleted {
+    font-size: 12px;
+    padding: 2px 8px;
+    color: #fff;
+    background: repeating-linear-gradient(
+        45deg,
+        #e35b4c,
+        #e35b4c 12px,
+        #e35b4c99 12px,
+        #e35b4c99 24px
+    );
+}
+
+.card-bio {
+    margin: 14px 24px 0;
+    padding-left: 12px;
+    border-left: var(--border) 2px solid;
+    color: var(--text);
+    font-size: 14px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.dialog-section-title {
+    font-size: 17px;
+    font-weight: bold;
+    color: var(--text);
+    padding: 0 16px;
+    margin: 16px 0 10px;
+}
+
+.card-dates {
+    padding: 0 24px;
+    display: flex;
+    flex-direction: row;
+    justify-content: space-evenly;
+}
+
+.dialog-date {
+    display: flex;
+    flex-direction: column;
+}
+
+.dialog-date-label {
+    font-size: 15px;
+    color: var(--text-muted);
+}
+
+/* the registration day is not exact, the title tells why, as the share does */
+.date-approximate {
+    cursor: help;
+    text-decoration: underline dotted #6a645e;
+    text-underline-offset: 3px;
+}
+
+.dialog-label-value {
+    font-size: 14px;
+}
+
+.dialog-action img {
+    width: 18px;
+    height: 18px;
+}
+.dialog-action[data-action="refresh"] img {
+    width: 14px;
+    height: 14px;
+}
+.dialog-action[data-action="close"]::after {
+    display: none;
+}
+
+.card-status {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    z-index: 2;
+    padding: 5px 12px;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 600;
+    color: #fff;
+    text-shadow: 0 1px 2px #000;
+    background:
+        linear-gradient(
+                45deg,
+                #ed6a2d 25%,
+                transparent 25% 50%,
+                #ed6a2d 50% 75%,
+                transparent 75%
+            )
+            0 0 / 24px 24px,
+        #1e1c1a;
+    animation:
+        status-in 0.2s cubic-bezier(0.2, 0.8, 0.2, 1),
+        status-dashmove 1.6s linear infinite;
+}
+
+@keyframes status-in {
+    from {
+        translate: 0 -100%;
+    }
+}
+
+@keyframes status-dashmove {
+    to {
+        background-position: 24px 0;
+    }
+}
+
+/* the global link color reaches the inner span too */
+.card-display-name * {
+    color: inherit;
+}
+
+.card-badges[hidden],
+.card-bio[hidden] {
+    display: none;
+}
