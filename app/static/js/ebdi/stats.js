@@ -200,6 +200,39 @@ function rollup(rows, unit, field) {
     return [...totals].sort((a, b) => a[0] - b[0]).map(([x, y]) => ({ x, y }));
 }
 
+// a line has to fall to zero on empty days, the rollup leaves them out; stacked
+// lines share the range, the tooltip matches their points by index
+function fill_days(points, first = points[0]?.x, last = points.at(-1)?.x) {
+    if (first == undefined) {
+        return points;
+    }
+    const by_day = new Map(points.map((point) => [point.x, point.y]));
+    const days = [];
+    const day = new Date(first);
+    while (day.getTime() <= last) {
+        days.push({ x: day.getTime(), y: by_day.get(day.getTime()) || 0 });
+        day.setDate(day.getDate() + 1);
+    }
+    return days;
+}
+
+// days are too many for bars, they go as a line with the area under it filled;
+// the stacked ones fill down to the previous line
+function as_day_line(dataset, color, area, fill = "origin", range = []) {
+    return {
+        ...dataset,
+        type: "line",
+        data: fill_days(dataset.data, ...range),
+        borderColor: color,
+        backgroundColor: area,
+        borderWidth: 2,
+        pointRadius: 0,
+        pointHoverRadius: 3,
+        fill,
+        pointStyle: "line",
+    };
+}
+
 // ИТД gives only the month for newer accounts: by month every account counts,
 // by day or week those go on the day of their first trace, a later one drops them
 function registration_datasets(unit) {
@@ -213,20 +246,28 @@ function registration_datasets(unit) {
             },
         ];
     }
-    return [
-        {
-            label: "Точная дата",
-            data: rollup(registrations, unit, "count"),
-            backgroundColor: ACCENT,
-            pointStyle: "rect",
-        },
-        {
-            label: "По первому следу",
-            data: rollup(registrations, unit, "count_approx"),
-            backgroundColor: `${ACCENT}73`,
-            pointStyle: "rect",
-        },
-    ];
+    const exact = {
+        label: "Точная дата",
+        data: rollup(registrations, unit, "count"),
+        backgroundColor: ACCENT,
+        pointStyle: "rect",
+    };
+    const approx = {
+        label: "По первому следу",
+        data: rollup(registrations, unit, "count_approx"),
+        backgroundColor: `${ACCENT}73`,
+        pointStyle: "rect",
+    };
+    if (unit === "day") {
+        // the first trace goes on top of the exact dates, its line is the sum
+        const days = [...exact.data, ...approx.data].map((point) => point.x);
+        const range = [Math.min(...days), Math.max(...days)];
+        return [
+            as_day_line(exact, ACCENT, `${ACCENT}40`, "origin", range),
+            as_day_line(approx, `${ACCENT}80`, `${ACCENT}1a`, "-1", range),
+        ];
+    }
+    return [exact, approx];
 }
 
 function render_registrations(unit) {
@@ -285,16 +326,17 @@ const per_day_charts = {};
 
 function render_per_day(source, unit) {
     per_day_charts[source]?.destroy();
+    const dataset = {
+        label: source === "posts" ? "Постов" : "Комментариев",
+        data: rollup(per_day[source], unit, "count"),
+        backgroundColor: ACCENT,
+        pointStyle: "line",
+    };
     per_day_charts[source] = new Chart(get_el(`chart-${source}-per-day`), {
         type: "bar",
         data: {
             datasets: [
-                {
-                    label: source === "posts" ? "Постов" : "Комментариев",
-                    data: rollup(per_day[source], unit, "count"),
-                    backgroundColor: ACCENT,
-                    pointStyle: "line",
-                },
+                unit === "day" ? as_day_line(dataset, ACCENT, `${ACCENT}40`) : dataset,
             ],
         },
         options: merge_options({
