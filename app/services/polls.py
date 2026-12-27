@@ -34,8 +34,10 @@ def poll_votes(itd_post: ItdPost) -> PollVotes | None:
     if poll is None:
         return None
     if not poll.is_voted:
-        # a random option, always the first one would skew every poll the same way
-        itd_post.vote(choice(poll.options).id)
+        # a random option, always the first one would skew every poll the same way;
+        # through the poll itself: Post.vote asserts the poll, and an unvoted Poll is
+        # falsy (its __bool__ is is_voted), so it always failed with "No poll"
+        poll.vote(choice(poll.options), client=itd_post.client)
         itd_post.refresh()
         poll = itd_post.poll
         if poll is None or not poll.is_voted:
