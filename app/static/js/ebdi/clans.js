@@ -1,32 +1,15 @@
+const {
+    get_el,
+    show_error,
+    normalize_emoji,
+    display_emoji,
+    strip_skin_tone,
+    load_clan_names,
+} = ebdi_common;
+
 let clan_template = null;
 let clans = [];
-let clan_names = new Map();
-
-function get_el(id) {
-    const element = document.getElementById(id);
-    if (!element) {
-        console.warn(`element ${id} not found`);
-    }
-    return element;
-}
-
-function normalize_emoji(value) {
-    return value.replace(/[\uFE0E\uFE0F]/g, "");
-}
-
-// clans are stored without variation selectors, VS16 goes right after every
-// emoji that is text by default, inside ZWJ sequences too, not at the end
-function display_emoji(value) {
-    return normalize_emoji(value)
-        .replace(/\p{Extended_Pictographic}(?!\p{Emoji_Modifier})/gu, (char) =>
-            /\p{Emoji_Presentation}/u.test(char) ? char : char + "\uFE0F",
-        )
-        .replace(/([0-9#*])\u20E3/g, "$1\uFE0F\u20E3");
-}
-
-function strip_skin_tone(value) {
-    return value.replace(/[\u{1F3FB}-\u{1F3FF}]/gu, "");
-}
+let clan_names = null;
 
 function render_clan(clan) {
     const node = clan_template.cloneNode(true);
@@ -74,28 +57,6 @@ function jump_to_clan(clan) {
     node.scrollIntoView({ behavior: "smooth", block: "center" });
     node.classList.add("row-highlighted");
     setTimeout(() => node.classList.remove("row-highlighted"), 3000);
-}
-
-function show_error(message) {
-    get_el("error-text").textContent = message;
-    get_el("list-error").hidden = false;
-}
-
-async function load_clan_names() {
-    const res = await fetch(
-        "https://cdn.jsdelivr.net/npm/emoji-picker-element-data@1/ru/cldr/data.json",
-    );
-    if (!res.ok) {
-        show_error(`Ошибка получения названий кланов: ${res.status}`);
-        return;
-    }
-
-    for (const clan of await res.json()) {
-        clan_names.set(
-            normalize_emoji(clan.emoji),
-            clan.annotation.charAt(0).toUpperCase() + clan.annotation.slice(1),
-        );
-    }
 }
 
 async function load_clans() {
@@ -162,6 +123,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     clan_template.remove();
     init_clan_picker();
     get_el("retry-button").addEventListener("click", load_clans);
-    await load_clan_names();
+    clan_names = await load_clan_names();
+    if (!clan_names) {
+        clan_names = new Map();
+        show_error("Не удалось получить названия кланов");
+    }
     await load_clans();
 });

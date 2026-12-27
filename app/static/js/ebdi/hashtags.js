@@ -1,24 +1,7 @@
+const { get_el, create, format_number } = ebdi_common;
+
 let comments = false;
 let request_token = 0;
-
-function get_el(id) {
-    return document.getElementById(id);
-}
-
-function create(tag, class_name, text) {
-    const node = document.createElement(tag);
-    if (class_name) {
-        node.className = class_name;
-    }
-    if (text != undefined) {
-        node.textContent = text;
-    }
-    return node;
-}
-
-function format_number(value) {
-    return ebdi_settings.format_count(value);
-}
 
 function render_hashtag(row, place) {
     const node = create("div", "row");

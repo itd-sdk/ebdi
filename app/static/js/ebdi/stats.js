@@ -1,3 +1,13 @@
+const {
+    get_el,
+    format_number,
+    show_error,
+    normalize_emoji,
+    display_emoji,
+    strip_skin_tone,
+    load_clan_names,
+} = ebdi_common;
+
 // theme colors are read once: a theme change reloads the page
 const theme = (name) => ebdi_settings.css_var(name);
 const COLORS = [
@@ -57,40 +67,10 @@ Chart.Tooltip.positioners.cursor = function (items, position) {
 
 let clan_names = new Map();
 
-function get_el(id) {
-    const element = document.getElementById(id);
-    if (!element) {
-        console.warn(`element ${id} not found`);
-    }
-    return element;
-}
-
-function normalize_emoji(value) {
-    return value.replace(/[\uFE0E\uFE0F]/g, "");
-}
-
-// clans are stored without variation selectors, VS16 goes right after every
-// emoji that is text by default, inside ZWJ sequences too, not at the end
-function display_emoji(value) {
-    return normalize_emoji(value)
-        .replace(/\p{Extended_Pictographic}(?!\p{Emoji_Modifier})/gu, (char) =>
-            /\p{Emoji_Presentation}/u.test(char) ? char : char + "\uFE0F",
-        )
-        .replace(/([0-9#*])\u20E3/g, "$1\uFE0F\u20E3");
-}
-
-function strip_skin_tone(value) {
-    return value.replace(/[\u{1F3FB}-\u{1F3FF}]/gu, "");
-}
-
 function clan_label(clan) {
     const key = normalize_emoji(clan);
     const name = clan_names.get(key) || clan_names.get(strip_skin_tone(key));
     return name ? `${display_emoji(clan)} ${name}` : display_emoji(clan);
-}
-
-function format_number(value) {
-    return ebdi_settings.format_count(value);
 }
 
 function format_month(timestamp) {
@@ -554,33 +534,6 @@ function render_last_seen(data) {
     });
 }
 
-async function load_clan_names() {
-    try {
-        const res = await fetch(
-            "https://cdn.jsdelivr.net/npm/emoji-picker-element-data@1/ru/cldr/data.json",
-        );
-        if (!res.ok) {
-            return;
-        }
-        for (const item of await res.json()) {
-            const name =
-                item.annotation.charAt(0).toUpperCase() +
-                item.annotation.slice(1);
-            clan_names.set(normalize_emoji(item.emoji), name);
-            for (const skin of item.skins || []) {
-                clan_names.set(normalize_emoji(skin.emoji), name);
-            }
-        }
-    } catch (error) {
-        console.warn("emoji names request failed", error);
-    }
-}
-
-function show_error(message) {
-    get_el("error-text").textContent = message;
-    get_el("list-error").hidden = false;
-}
-
 async function load_stats() {
     get_el("list-loader").hidden = false;
     get_el("list-error").hidden = true;
@@ -636,6 +589,6 @@ document.addEventListener("DOMContentLoaded", async () => {
         render_per_day("comments", unit),
     );
     setup_tabs("words-tabs", ({ source }) => render_words(source));
-    await load_clan_names();
+    clan_names = (await load_clan_names()) ?? new Map();
     await load_stats();
 });

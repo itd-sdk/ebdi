@@ -1,3 +1,16 @@
+const {
+    get_el,
+    create,
+    format_number,
+    show_error,
+    display_emoji,
+    lock_scroll,
+    unlock_scroll,
+    sort_options,
+    observe_controls_stick,
+    load_share,
+} = ebdi_common;
+
 const PAGE_SIZE = 20;
 const IMAGE_RE = /\.(jpe?g|png|gif|webp|avif)(\?|$)/i;
 const VIDEO_RE = /\.(mp4|webm|mov|m4v)(\?|$)/i;
@@ -49,35 +62,6 @@ let loading = false;
 let request_token = 0;
 // the random sort keeps one shuffle across pages, a new one on every reload
 let random_seed = Math.random().toString(36).slice(2);
-
-function normalize_emoji(value) {
-    return value.replace(/[\uFE0E\uFE0F]/g, "");
-}
-
-// clans are stored without variation selectors, VS16 goes right after every
-// emoji that is text by default, inside ZWJ sequences too, not at the end
-function display_emoji(value) {
-    return normalize_emoji(value)
-        .replace(/\p{Extended_Pictographic}(?!\p{Emoji_Modifier})/gu, (char) =>
-            /\p{Emoji_Presentation}/u.test(char) ? char : char + "\uFE0F",
-        )
-        .replace(/([0-9#*])\u20E3/g, "$1\uFE0F\u20E3");
-}
-
-function get_el(id) {
-    return document.getElementById(id);
-}
-
-function create(tag, class_name, text) {
-    const node = document.createElement(tag);
-    if (class_name) {
-        node.className = class_name;
-    }
-    if (text != undefined) {
-        node.textContent = text;
-    }
-    return node;
-}
 
 function icon_image(name) {
     const image = create("img");
@@ -264,10 +248,6 @@ function render_text(
     return fragment;
 }
 
-function format_number(value) {
-    return ebdi_settings.format_count(value);
-}
-
 const MONTHS = [
     "янв",
     "фев",
@@ -298,38 +278,6 @@ function format_date(value) {
 
 // overflow: hidden on body resets the page scroll because html clips overflow-x,
 // so the page is pinned in place like in the users dialog
-let scroll_locks = 0;
-let scroll_lock_offset = 0;
-
-function lock_scroll() {
-    if (scroll_locks++) {
-        return;
-    }
-    scroll_lock_offset = window.scrollY;
-    const scrollbar = window.innerWidth - document.documentElement.clientWidth;
-    Object.assign(document.body.style, {
-        position: "fixed",
-        top: `-${scroll_lock_offset}px`,
-        left: "0",
-        right: "0",
-        paddingRight: scrollbar > 0 ? `${scrollbar}px` : "",
-    });
-}
-
-function unlock_scroll() {
-    if (scroll_locks == 0 || --scroll_locks) {
-        return;
-    }
-    Object.assign(document.body.style, {
-        position: "",
-        top: "",
-        left: "",
-        right: "",
-        paddingRight: "",
-    });
-    window.scrollTo({ top: scroll_lock_offset, behavior: "instant" });
-}
-
 function format_duration(seconds) {
     if (!isFinite(seconds)) {
         return "0:00";
@@ -1637,11 +1585,6 @@ function open_post_dialog(post, { card = null, focus = null } = {}) {
     start();
 }
 
-function show_error(message) {
-    get_el("error-text").textContent = message;
-    get_el("list-error").hidden = false;
-}
-
 async function load_page() {
     if (loading || !has_more) {
         return;
@@ -1755,10 +1698,6 @@ async function load_count() {
     } catch (error) {
         console.warn("count request failed", error);
     }
-}
-
-function sort_options() {
-    return [...document.querySelectorAll("#sort-options [role=option]")];
 }
 
 function update_sort_dropdown() {
@@ -1964,16 +1903,6 @@ function setup_clear_buttons() {
     }
 }
 
-// https://css-tricks.com/how-to-detect-when-a-sticky-element-gets-pinned/
-function observe_controls_stick() {
-    const observer = new IntersectionObserver(
-        ([e]) => e.target.classList.toggle("pinned", e.intersectionRatio < 1),
-        { threshold: [1] },
-    );
-
-    observer.observe(get_el("controls-box"));
-}
-
 // marks, number format and theme colors are drawn into the items
 window.addEventListener("ebdi-settings", (event) => {
     const redrawn = ["marks", "compact_numbers", "theme", "audio_proxy"];
@@ -2018,7 +1947,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
     load_count();
     if (KIND == "posts") {
-        ebdi_common.load_share("posts");
+        load_share("posts");
     }
     load_page();
     observe_controls_stick();
