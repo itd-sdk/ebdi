@@ -944,9 +944,9 @@ async function load_dialog_ranks(user, token) {
 
 // chart.js is only needed in the dialog, so it is loaded on the first open
 const CHART_SCRIPTS = [
-    "https://cdn.jsdelivr.net/npm/chart.js@4",
-    "https://cdn.jsdelivr.net/npm/luxon@3",
-    "https://cdn.jsdelivr.net/npm/chartjs-adapter-luxon@1",
+    "/static/vendor/chart.js/chart.umd.min.js",
+    "/static/vendor/luxon/luxon.min.js",
+    "/static/vendor/chartjs-adapter-luxon/chartjs-adapter-luxon.umd.min.js",
 ];
 const HISTORY_SERIES = [
     {

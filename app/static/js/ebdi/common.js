@@ -56,7 +56,7 @@ const ebdi_common = (() => {
     async function load_clan_names() {
         try {
             const res = await fetch(
-                "https://cdn.jsdelivr.net/npm/emoji-picker-element-data@1/ru/cldr/data.json",
+                "/static/vendor/emoji-picker-element-data/ru/cldr/data.json",
             );
             if (!res.ok) {
                 console.warn(`emoji names request failed status=${res.status}`);

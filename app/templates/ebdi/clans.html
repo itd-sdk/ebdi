@@ -4,7 +4,7 @@
 {% block ebdi_head %}
 <link rel="stylesheet" href="{{ static('css/ebdi/clans.css') }}">
 <script src="{{ static('js/ebdi/clans.js') }}"></script>
-<script type="module" src="https://cdn.jsdelivr.net/npm/emoji-picker-element@1/index.js"></script>
+<script type="module" src="{{ static('vendor/emoji-picker-element/index.js') }}"></script>
 <meta name="description" content="Единая База Данных ИТД: топ кланов по количеству пользователей">
 {% endblock %}
 
@@ -26,7 +26,7 @@
                         class="dark"
                         locale="ru"
                         emoji-version="17.0"
-                        data-source="https://cdn.jsdelivr.net/npm/emoji-picker-element-data@1/ru/cldr/data.json"
+                        data-source="{{ static('vendor/emoji-picker-element-data/ru/cldr/data.json') }}"
                     ></emoji-picker>
                 </div>
             </div>

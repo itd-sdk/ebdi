@@ -3,9 +3,9 @@
 
 {% block ebdi_head %}
 <link rel="stylesheet" href="{{ static('css/ebdi/stats.css') }}">
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
-<script src="https://cdn.jsdelivr.net/npm/luxon@3"></script>
-<script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-luxon@1"></script>
+<script src="{{ static('vendor/chart.js/chart.umd.min.js') }}"></script>
+<script src="{{ static('vendor/luxon/luxon.min.js') }}"></script>
+<script src="{{ static('vendor/chartjs-adapter-luxon/chartjs-adapter-luxon.umd.min.js') }}"></script>
 <script src="{{ static('js/ebdi/stats.js') }}"></script>
 <meta name="description" content="Единая База Данных ИТД: статистика пользователей, графики роста, распределение подписчиков">
 {% endblock %}
