@@ -3,11 +3,12 @@
 from collections.abc import Iterator
 from uuid import UUID
 
-from sqlalchemy import func
+from sqlalchemy import func, literal_column
 from sqlalchemy.dialects.postgresql import insert
 
 from app.routers.api.ebdi.protocol import CommentBody
 from app.schemas import Comment, Post
+from app.services import activity
 from app.services.db import Session
 from app.services.revoke import RECHECK_CREATED
 from app.services.user_content import set_user_exists  # noqa: F401, re-exported
@@ -35,10 +36,11 @@ INSERT_ONLY = {"found_app_id"}
 
 
 def upsert(db: Session, model: type[Post] | type[Comment], key: str, rows: list[dict]):
+    inserted = 0
     # chunks keep a single statement below the postgres bind parameters limit
     for i in range(0, len(rows), 1000):
         stmt = insert(model).values(rows[i : i + 1000])
-        db.execute(
+        result = db.execute(
             stmt.on_conflict_do_update(
                 index_elements=[key],
                 set_={
@@ -46,8 +48,14 @@ def upsert(db: Session, model: type[Post] | type[Comment], key: str, rows: list[
                     for c in rows[0]
                     if c != key and c not in INSERT_ONLY
                 }
-            )
+            # xmax is 0 only in a freshly inserted row
+            ).returning(literal_column("xmax = 0"))
         )
+        inserted += sum(1 for (new,) in result if new)
+    table = "posts" if model is Post else "comments"
+    activity.add(db, f"{table}_found", inserted)
+    if model is Post:
+        activity.add(db, "posts_updated", len(rows) - inserted)
 
 
 def save_comments(

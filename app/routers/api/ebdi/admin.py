@@ -13,12 +13,13 @@ from typing import Annotated, Literal
 from anyio import from_thread
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import func
+from sqlalchemy import func, select
 
 from app.routers.api.ebdi import websocket
 from app.routers.api.ebdi.dates import LocalDatetime
 from app.routers.api.ebdi.protocol import TaskType
-from app.schemas import App, Comment, Post, User
+from app.schemas import Activity, App, Comment, Post, User
+from app.services import activity
 from app.services.db import Session, get_db
 from app.services.limiter import get_limiter
 from app.services.revoke import revoke_app
@@ -100,7 +101,7 @@ class Counts(BaseModel):
 class HistoryPoint(BaseModel):
     hour: LocalDatetime
     users_found: int = 0
-    users_updated: int = 0  # by the last update, older updates are overwritten
+    users_updated: int = 0
     posts_found: int = 0
     posts_updated: int = 0
     comments_found: int = 0
@@ -185,6 +186,21 @@ def saved_again(model):
     return model.found_at < model.updated_at - timedelta(minutes=1)
 
 
+
+def recorded_activity(db: Session, since: datetime) -> dict[datetime, dict[str, int]]:
+    """Saves per hour from the counters, the ones not yet written included"""
+    recorded = {
+        row.hour: {field: getattr(row, field) for field in activity.FIELDS}
+        for row in db.scalars(select(Activity).where(Activity.hour >= since))
+    }
+    with activity.lock:
+        pending = {hour: dict(counts) for hour, counts in activity.pending.items()}
+    for hour, counts in pending.items():
+        values = recorded.setdefault(hour, dict.fromkeys(activity.FIELDS, 0))
+        for field, amount in counts.items():
+            values[field] += amount
+    return recorded
+
 counts_cache: tuple[datetime, Counts, list[HistoryPoint]] | None = None
 
 
@@ -212,6 +228,10 @@ def get_counts(db: Session) -> tuple[Counts, list[HistoryPoint]]:
     start = (now - timedelta(hours=HISTORY_HOURS - 1)).replace(
         minute=0, second=0, microsecond=0
     )
+    recorded = recorded_activity(db, start)
+    # hours before the counters existed: estimated from the rows, an update
+    # counts only in the hour of the row's last save
+    first = min(recorded, default=now)
     series = {
         "users_found": hourly(db, User.found_at, start),
         "users_updated": hourly(db, User.updated_at, start, saved_again(User)),
@@ -222,11 +242,11 @@ def get_counts(db: Session) -> tuple[Counts, list[HistoryPoint]]:
     history = []
     for i in range(HISTORY_HOURS):
         hour = start + timedelta(hours=i)
-        history.append(
-            HistoryPoint(
-                hour=hour, **{key: rows.get(hour, 0) for key, rows in series.items()}
-            )
-        )
+        if hour >= first:
+            values = recorded.get(hour, {})
+        else:
+            values = {key: rows.get(hour, 0) for key, rows in series.items()}
+        history.append(HistoryPoint(hour=hour, **values))
     counts_cache = (now, counts, history)
     return counts, history
 
