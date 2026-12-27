@@ -1,6 +1,6 @@
 import { Graph } from "https://esm.sh/@cosmos.gl/graph@3?bundle";
 
-const { get_el, display_emoji } = ebdi_common;
+const { get_el, create, format_number, plural, display_emoji } = ebdi_common;
 
 const SEARCH_DELAY = 250;
 const SPACE_SIZE = 8192;
@@ -46,34 +46,6 @@ function escape_html(value) {
     );
 }
 
-// the layout already fills most of the space (it can't grow past gpu texture
-// limits), so gaps between users come from smaller points, not stronger repulsion
-function plural(count, one, few, many) {
-    const tens = count % 100;
-    const units = count % 10;
-    if (tens >= 11 && tens <= 14) {
-        return many;
-    }
-    return units == 1 ? one : units >= 2 && units <= 4 ? few : many;
-}
-
-function format_count(value) {
-    return window.ebdi_settings?.format_count
-        ? ebdi_settings.format_count(value)
-        : Number(value || 0).toLocaleString("ru-RU");
-}
-
-function create(tag, class_name, text) {
-    const node = document.createElement(tag);
-    if (class_name) {
-        node.className = class_name;
-    }
-    if (text !== undefined) {
-        node.textContent = text;
-    }
-    return node;
-}
-
 function verified_icon() {
     const icon = create("img");
     icon.src = "/static/icons/verified.svg";
@@ -81,6 +53,8 @@ function verified_icon() {
     return icon;
 }
 
+// the layout already fills most of the space (it can't grow past gpu texture
+// limits), so gaps between users come from smaller points, not stronger repulsion
 function point_size(followers) {
     return Math.max(2, Math.min(8, 2 + Math.log10(1 + followers) * 1.3));
 }
@@ -428,7 +402,7 @@ function decode_graph(buffer) {
         }
         names.append(name, create("div", "panel-user-username", "@" + user.username));
         row.append(names);
-        row.append(create("span", "panel-user-followers", format_count(user.followers_count)));
+        row.append(create("span", "panel-user-followers", format_number(user.followers_count)));
         row.addEventListener("click", () => open_in_graph(user));
         return row;
     }
@@ -450,7 +424,7 @@ function decode_graph(buffer) {
             loading.remove();
             // the tab counts who is in the database, the cards above keep ИТД's numbers
             const tab = get_el("panel-tabs").querySelector(`[data-kind="${panel_kind}"] span`);
-            tab.textContent = format_count(data.total);
+            tab.textContent = format_number(data.total);
             if (!data.total) {
                 panel_list.append(create("div", "panel-list-note", "Никого нет в базе ЕБДИ"));
                 return;
@@ -461,7 +435,7 @@ function decode_graph(buffer) {
             const expected = panel_kind == "followers" ? panel_node.followers : panel_node.following;
             if (panel_more.hidden && data.total < expected) {
                 panel_list.append(
-                    create("div", "panel-list-note", `Остальных ${format_count(expected - data.total)} нет в базе ЕБДИ`),
+                    create("div", "panel-list-note", `Остальных ${format_number(expected - data.total)} нет в базе ЕБДИ`),
                 );
             }
         } catch (error) {

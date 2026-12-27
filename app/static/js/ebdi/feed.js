@@ -2,6 +2,7 @@ const {
     get_el,
     create,
     format_number,
+    plural,
     show_error,
     display_emoji,
     lock_scroll,
@@ -731,15 +732,6 @@ function open_lightbox(urls, index) {
         lock_scroll();
         box.showModal();
     }
-}
-
-function plural(count, one, few, many) {
-    const tens = count % 100;
-    const units = count % 10;
-    if (tens >= 11 && tens <= 14) {
-        return many;
-    }
-    return units == 1 ? one : units >= 2 && units <= 4 ? few : many;
 }
 
 function render_poll(post) {

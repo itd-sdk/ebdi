@@ -20,8 +20,20 @@ const ebdi_common = (() => {
         return node;
     }
 
+    // the graph page has no settings.js
     function format_number(value) {
-        return ebdi_settings.format_count(value);
+        return window.ebdi_settings
+            ? ebdi_settings.format_count(value)
+            : Number(value || 0).toLocaleString("ru-RU");
+    }
+
+    function plural(count, one, few, many) {
+        const tens = count % 100;
+        const units = count % 10;
+        if (tens >= 11 && tens <= 14) {
+            return many;
+        }
+        return units == 1 ? one : units >= 2 && units <= 4 ? few : many;
     }
 
     function show_error(message) {
@@ -155,6 +167,7 @@ const ebdi_common = (() => {
         get_el,
         create,
         format_number,
+        plural,
         show_error,
         normalize_emoji,
         display_emoji,
