@@ -1,7 +1,7 @@
 """add gin indexes on users follows
 
 Revision ID: e5b9c1d7a3f4
-Revises: d2a6f8c3e1b7
+Revises: f1c8a4e6b2d9
 Create Date: 2026-12-25
 
 """
@@ -12,7 +12,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "e5b9c1d7a3f4"
-down_revision: Union[str, Sequence[str], None] = "d2a6f8c3e1b7"
+down_revision: Union[str, Sequence[str], None] = "f1c8a4e6b2d9"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
