@@ -42,6 +42,7 @@ from app.routers.api.ebdi.protocol import (
 )
 from app.routers.api.ebdi.storage import save_comments, set_user_exists, upsert
 from app.schemas import App, Comment, Post, User
+from app.services import activity
 from app.services.db import Session, get_db
 from app.services.history import record_changes, user_state
 from app.services.revoke import RECHECK_CREATED
@@ -554,6 +555,7 @@ async def handle_update(conn: Connection, request: UpdateRequest):
     conn.task.done += 1
     conn.stats["updated"] += 1
     conn.app.refreshed += 1
+    activity.add(conn.db, "users_updated")
     conn.db.commit()
     await conn.send(UpdatedResponse())
 
@@ -580,6 +582,7 @@ async def handle_create(conn: Connection, request: CreateRequest):
         conn.app.added += 1
         conn.task.done += 1
         conn.stats["created"] += 1
+        activity.add(db, "users_found")
         db.commit()
 
     await conn.send(CreatedResponse())
