@@ -1,0 +1,40 @@
+{# the user card: the dialog of the top and the side panel of the graph; the root
+   element of the page gets class="user-card", js/ebdi/user_card.js fills it #}
+
+{% set CARD_ACTIONS = {
+    "graph": ("Открыть в графе", "graph.svg"),
+    "posts": ("Посты пользователя", "posts.svg"),
+    "history": ("История профиля", "history.svg"),
+    "refresh": ("Обновить данные", "refresh.svg"),
+    "close": ("Закрыть", "close.svg"),
+} %}
+
+{% macro card_actions(actions) %}
+<div class="card-status" hidden>Обновление...</div>
+<div class="card-actions">
+    {% for action in actions %}
+    {% set title, icon = CARD_ACTIONS[action] %}
+    <button type="button" class="dialog-action" data-action="{{ action }}" title="{{ title }}" aria-label="{{ title }}">
+        <img src="/static/icons/{{ icon }}" alt="">
+    </button>
+    {% endfor %}
+</div>
+{% endmacro %}
+
+{% macro card_profile() %}
+<div class="card-banner"></div>
+<div class="card-identity">
+    <div class="card-avatar" title="Клан"></div>
+    <div class="card-names">
+        <a class="card-display-name" target="_blank"></a>
+        <div class="card-username"></div>
+    </div>
+</div>
+<div class="card-badges" hidden></div>
+<div class="card-bio" hidden></div>
+{% endmacro %}
+
+{% macro card_dates() %}
+<div class="dialog-section-title">Даты</div>
+<div class="card-dates"></div>
+{% endmacro %}

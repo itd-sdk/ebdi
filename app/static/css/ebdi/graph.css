@@ -121,6 +121,22 @@
     gap: 5px;
     align-items: center;
 }
+#graph-scope {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    margin: 6px 0;
+    font-size: 13px;
+    color: var(--text-muted);
+}
+#graph-scope[hidden] {
+    display: none;
+}
+#graph-load-all {
+    padding: 5px 12px;
+    font-size: 13px;
+}
 #graph-stats {
     font-size: 12px;
     color: var(--text-faint);
@@ -219,6 +235,206 @@
     padding: 8px 12px;
     font-size: 13px;
     color: var(--text-faint);
+}
+
+/* side panel of the selected user, laid out like the user dialog of the top */
+#graph-panel {
+    --panel-width: min(380px, 100vw);
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: var(--panel-width);
+    z-index: 12;
+    background: var(--bg);
+    border-left: 1px solid var(--surface);
+    color: var(--text-strong);
+    display: flex;
+    flex-direction: column;
+}
+
+#graph-panel[hidden] {
+    display: none;
+}
+
+/* the controls in the right corner move out from under the panel */
+#graph-wrap.panel-open #graph-search,
+#graph-wrap.panel-open #graph-other {
+    right: calc(min(380px, 100vw) + 18px);
+}
+
+/* the user card of the top dialog, narrower */
+#graph-panel {
+    --art-top: 110px;
+}
+
+#panel-scroll {
+    overflow-y: auto;
+    flex: 1;
+    padding-bottom: 16px;
+}
+
+#graph-panel .card-banner {
+    height: 130px;
+}
+
+#graph-panel .card-identity {
+    gap: 12px;
+    padding: 0 16px;
+    margin-top: -32px;
+}
+
+#graph-panel .card-avatar {
+    width: 64px;
+    height: 64px;
+    font-size: 30px;
+}
+
+#graph-panel .card-display-name {
+    font-size: 18px;
+}
+
+#graph-panel .card-badges {
+    padding: 12px 16px 0;
+}
+
+#graph-panel .card-bio {
+    margin: 12px 16px 0;
+    font-size: 13px;
+}
+
+#graph-panel .dialog-section-title {
+    padding: 0 16px;
+    font-size: 15px;
+}
+
+#graph-panel .card-dates {
+    flex-direction: column;
+    gap: 6px;
+    padding: 0 16px;
+    font-size: 13px;
+}
+
+#graph-panel .dialog-date {
+    flex-direction: row;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+#graph-panel .dialog-date-label {
+    font-size: 13px;
+}
+
+#panel-tabs {
+    display: flex;
+    margin: 18px 16px 0;
+    border-bottom: 1px solid var(--control);
+}
+
+.panel-tab {
+    flex: 1;
+    padding: 8px 4px;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    color: var(--text-muted);
+    font-size: 14px;
+    cursor: pointer;
+}
+
+.panel-tab span {
+    color: var(--text-faint);
+    font-size: 12px;
+}
+
+.panel-tab-active {
+    color: var(--text-strong);
+    border-bottom-color: #ed6a2d;
+}
+
+#panel-list {
+    display: flex;
+    flex-direction: column;
+    padding: 6px 8px 0;
+}
+
+.panel-user {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 8px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 13px;
+    transition: background 0.15s ease;
+}
+
+.panel-user:hover {
+    background: var(--surface);
+}
+
+/* not in this graph: a click opens the neighbourhood of that user instead */
+.panel-user-outside {
+    opacity: 0.6;
+}
+
+.panel-user-avatar {
+    font-size: 18px;
+    flex-shrink: 0;
+    width: 24px;
+    text-align: center;
+}
+
+.panel-user-names {
+    flex: 1;
+    min-width: 0;
+}
+
+.panel-user-name {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--text-warm);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.panel-user-name img {
+    width: 13px;
+    flex-shrink: 0;
+}
+
+.panel-user-username {
+    color: var(--text-faint);
+    font-size: 11px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.panel-user-followers {
+    color: var(--text-dim);
+    font-size: 12px;
+    flex-shrink: 0;
+}
+
+.panel-list-note {
+    padding: 12px 8px;
+    font-size: 13px;
+    color: var(--text-faint);
+}
+
+#panel-more {
+    display: block;
+    margin: 8px auto 0;
+    padding: 6px 14px;
+    font-size: 13px;
+}
+
+#panel-more[hidden] {
+    display: none;
 }
 
 * {
