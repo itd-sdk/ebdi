@@ -1,3 +1,16 @@
+const {
+    get_el,
+    create,
+    format_number,
+    normalize_emoji,
+    display_emoji,
+    lock_scroll,
+    unlock_scroll,
+    sort_options,
+    observe_controls_stick,
+    load_share,
+} = ebdi_common;
+
 const PAGE_SIZE = 100;
 const SEARCH_DELAY = 500;
 
@@ -37,25 +50,14 @@ let bottom_observer = null;
 const users_by_id = new Map();
 let dialog_user = null;
 let dialog_token = 0;
-let scroll_lock_offset = 0;
 
 const {
-    normalize_emoji,
-    display_emoji,
     format_date,
     registration_info,
     render_badge_icon,
     apply_style,
     STYLE_STRIP_RE,
 } = ebdi_user_card;
-
-function get_el(id) {
-    const element = document.getElementById(id);
-    if (!element) {
-        console.warn(`element ${id} not found`);
-    }
-    return element;
-}
 
 function read_url_state() {
     const params = new URLSearchParams(location.search);
@@ -83,10 +85,6 @@ function write_url_state() {
     }
     const query = params.toString();
     history.replaceState(null, "", query ? "?" + query : location.pathname);
-}
-
-function sort_options() {
-    return [...document.querySelectorAll("#sort-options [role=option]")];
 }
 
 function update_sort_controls() {
@@ -616,21 +614,6 @@ async function jump_to_user(user) {
     recheck_all();
     node.classList.add("row-highlighted");
     setTimeout(() => node.classList.remove("row-highlighted"), 3000);
-}
-
-function format_number(value) {
-    return ebdi_settings.format_count(value);
-}
-
-function create(tag, class_name, text) {
-    const node = document.createElement(tag);
-    if (class_name) {
-        node.className = class_name;
-    }
-    if (text != undefined) {
-        node.textContent = text;
-    }
-    return node;
 }
 
 function show_dialog_error(message) {
@@ -1178,28 +1161,6 @@ async function load_dialog_history(user, token) {
     }
 }
 
-// body overflow would reset the scroll position, so the page is pinned instead
-function lock_scroll() {
-    scroll_lock_offset = window.scrollY;
-    const scrollbar = window.innerWidth - document.documentElement.clientWidth;
-    document.body.style.position = "fixed";
-    document.body.style.top = `-${scroll_lock_offset}px`;
-    document.body.style.left = "0";
-    document.body.style.right = "0";
-    if (scrollbar > 0) {
-        document.body.style.paddingRight = `${scrollbar}px`;
-    }
-}
-
-function unlock_scroll() {
-    document.body.style.position = "";
-    document.body.style.top = "";
-    document.body.style.left = "";
-    document.body.style.right = "";
-    document.body.style.paddingRight = "";
-    window.scrollTo({ top: scroll_lock_offset, behavior: "instant" });
-}
-
 function open_user_dialog(user) {
     if (!user) {
         return;
@@ -1452,16 +1413,6 @@ function init_controls() {
     });
 }
 
-// https://css-tricks.com/how-to-detect-when-a-sticky-element-gets-pinned/
-function observe_controls_stick() {
-    const observer = new IntersectionObserver(
-        ([e]) => e.target.classList.toggle("pinned", e.intersectionRatio < 1),
-        { threshold: [1] },
-    );
-
-    observer.observe(get_el("controls-box"));
-}
-
 // numbers, borders and the chart colors are drawn into the rows and the dialog
 window.addEventListener("ebdi-settings", (event) => {
     if (
@@ -1489,5 +1440,5 @@ document.addEventListener("DOMContentLoaded", async () => {
     observe_controls_stick();
     await load_batch(0);
     await fetch_count();
-    ebdi_common.load_share("users");
+    load_share("users");
 });

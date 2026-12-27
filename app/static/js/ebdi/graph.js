@@ -1,5 +1,7 @@
 import { Graph } from "https://esm.sh/@cosmos.gl/graph@3?bundle";
 
+const { get_el, display_emoji } = ebdi_common;
+
 const SEARCH_DELAY = 250;
 const SPACE_SIZE = 8192;
 
@@ -21,10 +23,6 @@ const HUB_DEGREE = 50;
 const STOP_ALPHA = 0.1;
 const FIT_VIEW_DELAY = 1500;
 
-function get_el(id) {
-    return document.getElementById(id);
-}
-
 function mix_color(a, b, t) {
     return [
         a[0] + (b[0] - a[0]) * t,
@@ -32,21 +30,6 @@ function mix_color(a, b, t) {
         a[2] + (b[2] - a[2]) * t,
         a[3] + (b[3] - a[3]) * t,
     ];
-}
-
-// display names come from a scraped social network, never trust them in innerHTML
-function normalize_emoji(value) {
-    return value.replace(/[\uFE0E\uFE0F]/g, "");
-}
-
-// clans are stored without variation selectors, VS16 goes right after every
-// emoji that is text by default, inside ZWJ sequences too, not at the end
-function display_emoji(value) {
-    return normalize_emoji(value)
-        .replace(/\p{Extended_Pictographic}(?!\p{Emoji_Modifier})/gu, (char) =>
-            /\p{Emoji_Presentation}/u.test(char) ? char : char + "\uFE0F",
-        )
-        .replace(/([0-9#*])\u20E3/g, "$1\uFE0F\u20E3");
 }
 
 function escape_html(value) {

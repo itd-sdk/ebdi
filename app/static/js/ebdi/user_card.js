@@ -1,30 +1,7 @@
 // the user card shared by the dialog of the top and the side panel of the graph:
 // markup in templates/ebdi/components/user_card.html, styles in css/ebdi/user_card.css
 const ebdi_user_card = (() => {
-    function create(tag, class_name, text) {
-        const node = document.createElement(tag);
-        if (class_name) {
-            node.className = class_name;
-        }
-        if (text != undefined) {
-            node.textContent = text;
-        }
-        return node;
-    }
-
-    function normalize_emoji(value) {
-        return value.replace(/[\uFE0E\uFE0F]/g, "");
-    }
-
-    // clans are stored without variation selectors, VS16 goes right after every
-    // emoji that is text by default, inside ZWJ sequences too, not at the end
-    function display_emoji(value) {
-        return normalize_emoji(value)
-            .replace(/\p{Extended_Pictographic}(?!\p{Emoji_Modifier})/gu, (char) =>
-                /\p{Emoji_Presentation}/u.test(char) ? char : char + "\uFE0F",
-            )
-            .replace(/([0-9#*])\u20E3/g, "$1\uFE0F\u20E3");
-    }
+    const { create, display_emoji } = ebdi_common;
 
     // the graph page has no settings, user styles stay on there
     function user_styles_on() {
@@ -320,8 +297,6 @@ const ebdi_user_card = (() => {
     }
 
     return {
-        normalize_emoji,
-        display_emoji,
         render,
         action,
         set_refreshing,
