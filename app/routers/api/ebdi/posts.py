@@ -43,6 +43,12 @@ SORT_COLUMNS = {
 }
 
 
+def sort_order(column):
+    """Newest or biggest first; NULLS LAST only where nulls can be, on a NOT
+    NULL column it stops postgres from reading the column's index backwards"""
+    return desc(column).nulls_last() if column.nullable else desc(column)
+
+
 def random_order(key, seed: str):
     # a hash of the key and the seed is a shuffle that stays the same for every
     # page of one seed, unlike random()
@@ -82,7 +88,10 @@ def attachment_filter(
         return [false()]
     conditions = [~has_attachment(column, kind) for kind, on in shown.items() if not on]
     if not text:
-        conditions.append(or_(*(has_attachment(column, kind) for kind in shown)))
+        # the unchecked kinds are excluded above, one of the checked ones is enough
+        conditions.append(
+            or_(*(has_attachment(column, kind) for kind, on in shown.items() if on))
+        )
     return conditions
 
 
@@ -101,9 +110,10 @@ def post_kind_filter(
     if not poll:
         conditions.append(~has_poll)
     if not text:
-        conditions.append(
-            or_(*(has_attachment(Post.attachments, kind) for kind in kinds), has_poll)
-        )
+        # the unchecked kinds are excluded above, one of the checked ones is enough;
+        # polls alone stay a plain column check, postgres runs it before the regexes
+        shown = [has_attachment(Post.attachments, kind) for kind, on in kinds.items() if on]
+        conditions.append(or_(*shown, *([has_poll] if poll else [])))
     return conditions
 
 
@@ -291,7 +301,7 @@ def api_get_ebdi_posts(
             *(
                 (random_order(Post.post_id, seed), Post.id)
                 if sort == PostSort.random
-                else (desc(SORT_COLUMNS[sort]).nulls_last(), desc(Post.id))
+                else (sort_order(SORT_COLUMNS[sort]), desc(Post.id))
             )
         )
         .offset(offset)
