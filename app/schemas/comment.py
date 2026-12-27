@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, Index, Text, func, true
+from sqlalchemy import ForeignKey, Index, Text, func, text, true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -19,6 +19,8 @@ class Comment(Base):
         ),
         # the first trace of a user, for approximate registration days
         Index("ix_comments_author_id_created_at", "author_id", "created_at"),
+        # the feed shows the newest first and the comments without a date last
+        Index("ix_comments_created_at_desc", text("created_at desc nulls last")),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
@@ -33,7 +35,7 @@ class Comment(Base):
     reply_to_id: Mapped[UUID | None] = mapped_column(
         index=True
     )  # user being replied to
-    created_at: Mapped[datetime | None] = mapped_column(index=True)
+    created_at: Mapped[datetime | None] = mapped_column()
     found_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
     content: Mapped[str] = mapped_column(Text, default="")
     attachments: Mapped[list] = mapped_column(JSONB, default=list)

@@ -23,6 +23,8 @@ class Post(Base):
         ),
         # the first trace of a user, for approximate registration days
         Index("ix_posts_author_id_created_at", "author_id", "created_at"),
+        # the feed shows the newest first and the posts without a date last
+        Index("ix_posts_created_at_desc", text("created_at desc nulls last")),
         Index(
             "ix_posts_poll_updated_at",
             "poll_updated_at",
@@ -33,7 +35,7 @@ class Post(Base):
     id: Mapped[int] = mapped_column(primary_key=True, index=True)
     post_id: Mapped[UUID] = mapped_column(unique=True)
     author_id: Mapped[UUID] = mapped_column(index=True)
-    created_at: Mapped[datetime | None] = mapped_column(index=True)
+    created_at: Mapped[datetime | None] = mapped_column()
     edited_at: Mapped[datetime | None]
     found_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
     updated_at: Mapped[datetime] = mapped_column(

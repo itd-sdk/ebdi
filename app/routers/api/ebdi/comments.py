@@ -14,6 +14,7 @@ from app.routers.api.ebdi.posts import (
     ilike_pattern,
     matching_users,
     random_order,
+    sort_order,
     to_author
 )
 from app.schemas import Comment, Post, User
@@ -146,7 +147,7 @@ def api_get_ebdi_comments(
             *(
                 (random_order(Comment.comment_id, seed), Comment.id)
                 if sort == CommentSort.random
-                else (desc(SORT_COLUMNS[sort]).nulls_last(), desc(Comment.id))
+                else (sort_order(SORT_COLUMNS[sort]), desc(Comment.id))
             )
         )
         .offset(offset)
